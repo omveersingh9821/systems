@@ -1,0 +1,8 @@
+node_modules/
+dist/
+
+# Real config files — never commit these, they contain credentials
+config/config.development.json
+config/config.production.json
+
+# Only config.template.json is safe to commit

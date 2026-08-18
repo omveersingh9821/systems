@@ -1,0 +1,31 @@
+{
+  "service": {
+    "name": "dropbox-service",
+    "version": "1.0.0"
+  },
+  "server": {
+    "port": 3002,
+    "corsOrigin": "https://your-frontend-domain.com"
+  },
+  "auth": {
+    "googleClientId": "<your-google-client-id>.apps.googleusercontent.com",
+    "jwtSecret": ""
+  },
+  "databases": {
+    "mongodb": {
+      "uri": "mongodb://<host>:<port>/<database>"
+    }
+  },
+  "aws": {
+    "region": "ap-south-1",
+    "accessKeyId": "YOUR_AWS_ACCESS_KEY_ID",
+    "secretAccessKey": "YOUR_AWS_SECRET_ACCESS_KEY",
+    "endpointUrl": "",
+    "s3": {
+      "files": "system-design-dropbox"
+    },
+    "sqs": {
+      "s3Events": "https://sqs.ap-south-1.amazonaws.com/YOUR_AWS_ACCOUNT_ID/files-processing"
+    }
+  }
+}
