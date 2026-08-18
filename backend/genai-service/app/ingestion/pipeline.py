@@ -3,7 +3,7 @@ Ingestion Pipeline
 ==================
 Orchestrates the full document ingestion flow end-to-end:
 
-  raw bytes → parse → chunk → embed → store
+  raw bytes → parse → chunk → embed
 
 This is the only place that touches all four stages. Each stage is
 implemented in its own module and is independently testable.
@@ -13,7 +13,7 @@ Flow
   1. parse_file()        — bytes → plain text
   2. chunk_text()        — text → list[Chunk]
   3. embed_texts()       — list[str] → list[vector]
-  4. retriever.store()   — vectors + metadata → Qdrant
+  4. stop                — vector persistence belongs to Step 4
 
 All stages are logged so you can trace exactly what happened to a document.
 
@@ -33,7 +33,6 @@ import structlog
 from app.ingestion.parser import parse_file
 from app.ingestion.chunker import chunk_text
 from app.embeddings.service import EmbeddingService
-from app.retrieval.retriever import get_retriever
 from app.core.config import get_settings
 
 log = structlog.get_logger()
@@ -49,7 +48,6 @@ class IngestPipeline:
 
     def __init__(self):
         self._embedding_service = EmbeddingService()
-        self._retriever = get_retriever()
 
     async def run(
         self,
@@ -103,24 +101,11 @@ class IngestPipeline:
         log.info("pipeline.chunked", document_id=document_id, count=len(chunks))
 
         # ── Stage 3: Embed ────────────────────────────────────────────────────
-        texts = [c.text for c in chunks]
-        embeddings = await self._embedding_service.embed_texts(texts)
-        log.info("pipeline.embedded", document_id=document_id, vectors=len(embeddings))
+        result = await self._embedding_service.embed_chunks(chunks)
+        log.info("pipeline.embedded", document_id=document_id, vectors=len(result.embeddings), model=result.model, dimensions=result.dimensions)
 
-        # ── Stage 4: Store ────────────────────────────────────────────────────
-        payloads = [
-            {
-                "document_id": document_id,
-                "filename": filename,
-                "uploader_id": uploader_id,
-                "chunk_index": c.index,
-                "char_start": c.char_start,
-                "char_end": c.char_end,
-                "text": c.text,
-            }
-            for c in chunks
-        ]
-        await self._retriever.store(embeddings=embeddings, payloads=payloads)
-        log.info("pipeline.done", document_id=document_id, stored=len(chunks))
+        # Step 3 deliberately stops here. Step 4 will persist vectors through a
+        # separate VectorStore abstraction.
+        log.info("pipeline.done", document_id=document_id, embedded=len(chunks))
 
         return len(chunks)

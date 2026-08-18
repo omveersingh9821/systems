@@ -1,7 +1,11 @@
 """Tests for persistence of RAG document uploads in S3."""
 
 from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
 import pytest
+
+from app.embeddings.exceptions import EmbeddingUnavailableError
+from app.embeddings.models import BatchEmbeddingResult, EmbeddingResult
 
 
 def test_ingest_uploads_original_to_s3(client, auth_headers):
@@ -9,16 +13,29 @@ def test_ingest_uploads_original_to_s3(client, auth_headers):
     storage.upload.return_value = (
         "users/test-user-001/documents/doc-id/architecture.md"
     )
-    pipeline = AsyncMock()
-    pipeline.run.return_value = 2
+    document = SimpleNamespace(id="doc-id", owner_id="test-user-001", filename="architecture.md", content_type="text/markdown", embedding_status="PENDING", embedding_model=None, embedding_dimensions=None, embedding_error=None, vector_status="PENDING", vector_index=None, vector_error=None)
+    chunks = [SimpleNamespace(text="chunk one"), SimpleNamespace(text="chunk two")]
+    embedding_service = AsyncMock()
+    embedding_service.embed_chunks.return_value = BatchEmbeddingResult(
+        embeddings=[
+            EmbeddingResult(vector=[0.1, 0.2], dimensions=2, model="test-model"),
+            EmbeddingResult(vector=[0.2, 0.3], dimensions=2, model="test-model"),
+        ],
+        dimensions=2,
+        model="test-model",
+    )
+    vector_service = AsyncMock()
+    vector_service.store_document_chunks.return_value = 2
+    vector_service.config.index_name = "documents"
     cache = AsyncMock()
 
     with (
         patch("app.api.routes.documents.uuid.uuid4", return_value="doc-id"),
         patch("app.api.routes.documents.get_s3_storage", return_value=storage),
-        patch("app.api.routes.documents.IngestPipeline", return_value=pipeline),
+        patch("app.api.routes.documents.EmbeddingService", return_value=embedding_service),
+        patch("app.api.routes.documents.get_vector_store_service", return_value=vector_service),
         patch("app.api.routes.documents.get_document_list_cache", return_value=cache),
-        patch("app.api.routes.documents._persist_document_chunks", new=AsyncMock(return_value=2)),
+        patch("app.api.routes.documents._persist_document_chunks", new=AsyncMock(return_value=(document, chunks))),
     ):
         response = client.post(
             "/api/v1/documents",
@@ -28,6 +45,10 @@ def test_ingest_uploads_original_to_s3(client, auth_headers):
 
     assert response.status_code == 200
     assert response.json()["object_key"] == storage.upload.return_value
+    assert response.json()["embeddings_created"] == 2
+    assert response.json()["vectors_stored"] == 2
+    assert document.embedding_status == "READY"
+    assert document.vector_status == "READY"
     storage.upload.assert_awaited_once_with(
         owner_id="test-user-001",
         document_id="doc-id",
@@ -38,25 +59,29 @@ def test_ingest_uploads_original_to_s3(client, auth_headers):
     cache.invalidate.assert_awaited_once_with("test-user-001")
 
 
-def test_ingest_removes_s3_object_when_pipeline_fails(client, auth_headers):
+def test_ingest_records_embedding_failure_without_deleting_source(client, auth_headers):
     storage = AsyncMock()
     storage.upload.return_value = "users/test-user-001/documents/doc-id/broken.txt"
-    pipeline = AsyncMock()
-    pipeline.run.side_effect = RuntimeError("embedding failed")
+    document = SimpleNamespace(embedding_status="PENDING", embedding_model=None, embedding_dimensions=None, embedding_error=None)
+    chunks = [SimpleNamespace(text="content")]
+    embedding_service = AsyncMock()
+    embedding_service.embed_chunks.side_effect = EmbeddingUnavailableError("provider unavailable")
 
     with (
         patch("app.api.routes.documents.uuid.uuid4", return_value="doc-id"),
         patch("app.api.routes.documents.get_s3_storage", return_value=storage),
-        patch("app.api.routes.documents.IngestPipeline", return_value=pipeline),
+        patch("app.api.routes.documents.EmbeddingService", return_value=embedding_service),
+        patch("app.api.routes.documents._persist_document_chunks", new=AsyncMock(return_value=(document, chunks))),
     ):
-        with pytest.raises(RuntimeError, match="embedding failed"):
-            client.post(
-                "/api/v1/documents",
-                files={"file": ("broken.txt", b"content", "text/plain")},
-                headers=auth_headers,
-            )
+        response = client.post(
+            "/api/v1/documents",
+            files={"file": ("broken.txt", b"content", "text/plain")},
+            headers=auth_headers,
+        )
 
-    storage.delete.assert_awaited_once_with(storage.upload.return_value)
+    assert response.status_code == 503
+    assert document.embedding_status == "FAILED"
+    storage.delete.assert_not_awaited()
 
 
 def test_object_key_discards_client_directories():

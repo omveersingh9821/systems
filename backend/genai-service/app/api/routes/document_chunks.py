@@ -25,7 +25,7 @@ async def get_document_details(document_id: str, user: CurrentUser = Depends(get
     document = await ChunkRepository(session).get_owned_document(document_id, user.userId)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
-    return DocumentMetadataResponse(document_id=document.id, filename=document.filename, content_type=document.content_type, file_size=document.file_size, status=document.status, processing_error=document.processing_error, created_at=document.created_at)
+    return DocumentMetadataResponse(document_id=document.id, filename=document.filename, content_type=document.content_type, file_size=document.file_size, status=document.status, processing_error=document.processing_error, embedding_status=document.embedding_status, embedding_model=document.embedding_model, embedding_dimensions=document.embedding_dimensions, embedding_error=document.embedding_error, vector_status=document.vector_status, vector_index=document.vector_index, vector_error=document.vector_error, created_at=document.created_at)
 
 
 @router.get("/{document_id}/chunks", response_model=ChunkPage)

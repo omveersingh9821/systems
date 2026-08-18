@@ -49,20 +49,38 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     google_api_key: str = ""
 
-    # ── Embeddings (OpenAI) ───────────────────────────────────────────────────
-    openai_embedding_model: str = "text-embedding-3-small"
-    openai_embedding_dimensions: int = 1536
-    # Optional dedicated key for direct OpenAI embeddings. This takes priority
-    # over LiteLLM Proxy routing and keeps chat and embedding credentials separate.
+    # ── Embeddings ────────────────────────────────────────────────────────────
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = 1536
+    embedding_batch_size: int = 100
+    embedding_max_inputs: int = 1000
+    embedding_max_retries: int = 3
+    embedding_retry_base_seconds: float = 0.25
+    # Optional dedicated key used only when EMBEDDING_PROVIDER=openai.
     embedding_api_key: str = ""
+
+    @property
+    def openai_embedding_model(self) -> str:
+        """Backward-compatible alias for existing retrieval code."""
+        return self.embedding_model
+
+    @property
+    def openai_embedding_dimensions(self) -> int:
+        return self.embedding_dimensions
 
     # ── Vector DB (Pinecone) ──────────────────────────────────────────────────
     # Pinecone is fully managed — no docker service required.
     # Create a free account at pinecone.io to get an API key.
     pinecone_api_key: str = ""
+    vector_store_provider: str = "pinecone"
+    vector_dimensions: int = 1536
+    vector_metric: str = "cosine"
+    vector_upsert_batch_size: int = 100
     pinecone_index: str = "documents"
     pinecone_cloud: str = "aws"
     pinecone_region: str = "us-east-1"
+    pinecone_namespace: str = ""
 
     # ── Redis (caching) ───────────────────────────────────────────────────────
     redis_url: str = "redis://localhost:6379"

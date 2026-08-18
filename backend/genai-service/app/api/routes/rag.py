@@ -118,6 +118,7 @@ async def rag_query(
         query_embedding,
         top_k=body.top_k,
         document_id=body.document_id,
+        owner_id=user.userId,
     )
 
     llm = LLMClient()
@@ -158,6 +159,7 @@ async def rag_chat(
         query_embedding,
         top_k=body.top_k,
         document_id=body.document_id,
+        owner_id=user.userId,
     )
 
     llm = LLMClient()

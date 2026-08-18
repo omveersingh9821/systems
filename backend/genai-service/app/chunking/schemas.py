@@ -53,4 +53,11 @@ class DocumentMetadataResponse(BaseModel):
     file_size: int
     status: str
     processing_error: Optional[str] = None
+    embedding_status: str = "PENDING"
+    embedding_model: Optional[str] = None
+    embedding_dimensions: Optional[int] = None
+    embedding_error: Optional[str] = None
+    vector_status: str = "PENDING"
+    vector_index: Optional[str] = None
+    vector_error: Optional[str] = None
     created_at: datetime

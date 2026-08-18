@@ -1,7 +1,7 @@
 """
 Documents Route
 ===============
-Manages document ingestion into the vector store.
+Manages document ingestion through chunk embedding generation.
 
 Endpoints
 ---------
@@ -23,7 +23,7 @@ Flow (POST)
   1. Validate file type
   2. Generate a document_id (UUID)
   3. Hand off to IngestPipeline:
-       parse → chunk → embed → store in Qdrant
+       parse → chunk → embed (vectors are not persisted in Step 3)
   4. Return { document_id, filename, chunks_created, status }
 """
 
@@ -35,7 +35,6 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, CurrentUser
-from app.ingestion.pipeline import IngestPipeline
 from app.storage.s3 import get_s3_storage
 from app.storage.cache import get_document_list_cache
 from app.core.database import get_db
@@ -47,6 +46,10 @@ from app.chunking.strategies.fixed_size import FixedSizeChunkingStrategy
 from app.chunking.tokenizers import TiktokenTokenizer
 from app.chunking.repository import ChunkRepository
 from app.core.config import get_settings
+from app.embeddings.exceptions import EmbeddingError
+from app.embeddings.service import EmbeddingService
+from app.vector_store.exceptions import VectorStoreError
+from app.vector_store.service import get_vector_store_service
 
 router = APIRouter()
 
@@ -59,6 +62,10 @@ class IngestResponse(BaseModel):
     chunks_created: int
     status: str
     object_key: str
+    embeddings_created: int
+    embedding_model: str
+    embedding_dimensions: int
+    vectors_stored: int
 
 
 class DeleteResponse(BaseModel):
@@ -93,7 +100,7 @@ async def _persist_document_chunks(
     filename: str,
     content_type: str,
     content: bytes,
-) -> int:
+) -> tuple[Document, list]:
     """Application boundary between upload orchestration and chunking domain."""
     settings = get_settings()
     document = Document(
@@ -108,7 +115,8 @@ async def _persist_document_chunks(
         FixedSizeChunkingStrategy(TiktokenTokenizer(settings.tokenizer_encoding)),
         ChunkingConfig(chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap),
     )
-    return len(await service.process(document))
+    chunks = await service.process(document)
+    return document, chunks
 
 
 @router.post("", response_model=IngestResponse)
@@ -118,10 +126,9 @@ async def ingest_document(
     session: AsyncSession = Depends(get_db),
 ):
     """
-    Upload a document and ingest it into the vector store.
+    Upload, parse, chunk, and generate embeddings for a document.
 
-    The file is parsed, chunked, embedded, and stored in Qdrant.
-    Returns the number of chunks created — useful for debugging chunk strategy.
+    Vectors are validated but intentionally not persisted until Step 4.
     """
     ext = _get_extension(file.filename or "")
     if ext not in ALLOWED_EXTENSIONS:
@@ -135,7 +142,6 @@ async def ingest_document(
         raise HTTPException(status_code=400, detail="File is empty.")
 
     document_id = str(uuid.uuid4())
-    pipeline = IngestPipeline()
     storage = get_s3_storage()
     filename = file.filename or "unknown"
 
@@ -150,24 +156,7 @@ async def ingest_document(
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Document storage is unavailable.") from exc
 
-    try:
-        chunks_created = await pipeline.run(
-            document_id=document_id,
-            filename=filename,
-            content=content,
-            uploader_id=user.userId,
-        )
-    except Exception:
-        # Avoid leaving an orphaned original when vector ingestion fails.
-        try:
-            await storage.delete(object_key)
-        except Exception:
-            pass
-        raise
-
-    # Step 2 persistence is independent of embeddings/vector storage. It keeps
-    # source text and token-aware ordered chunks in PostgreSQL.
-    chunks_created = await _persist_document_chunks(
+    document, chunks = await _persist_document_chunks(
         session,
         document_id=document_id,
         owner_id=user.userId,
@@ -175,15 +164,61 @@ async def ingest_document(
         content_type=file.content_type or "application/octet-stream",
         content=content,
     )
+    document.embedding_status = "EMBEDDING"
+    await session.commit()
+    try:
+        embedding_result = await EmbeddingService().embed_chunks(chunks)
+    except EmbeddingError as exc:
+        document.embedding_status = "FAILED"
+        document.embedding_error = "Embedding generation failed."
+        await session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail="Document was chunked, but embeddings could not be generated.",
+        ) from exc
+    document.embedding_status = "READY"
+    document.embedding_model = embedding_result.model
+    document.embedding_dimensions = embedding_result.dimensions
+    document.embedding_error = None
+    await session.commit()
+
+    document.vector_status = "STORING"
+    await session.commit()
+    try:
+        vector_service = get_vector_store_service()
+        vectors_stored = await vector_service.store_document_chunks(
+            document_id=document.id,
+            owner_id=document.owner_id,
+            filename=document.filename,
+            content_type=document.content_type,
+            chunks=chunks,
+            embeddings=embedding_result,
+        )
+    except VectorStoreError as exc:
+        document.vector_status = "FAILED"
+        document.vector_error = "Vector storage failed."
+        await session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail="Embeddings were generated, but vectors could not be stored.",
+        ) from exc
+    document.vector_status = "READY"
+    document.vector_index = vector_service.config.index_name
+    document.vector_error = None
+    await session.commit()
 
     await get_document_list_cache().invalidate(user.userId)
 
     return IngestResponse(
         document_id=document_id,
         filename=filename,
-        chunks_created=chunks_created,
+        chunks_created=len(chunks),
         status="ingested",
         object_key=object_key,
+        embeddings_created=len(embedding_result.embeddings),
+        embedding_model=embedding_result.model,
+        embedding_dimensions=embedding_result.dimensions,
+        vectors_stored=vectors_stored,
     )
 
 
@@ -210,18 +245,18 @@ async def delete_document(
     session: AsyncSession = Depends(get_db),
 ):
     """
-    Remove all vector chunks for a document from Qdrant.
-
-    This does NOT check ownership — any authenticated user can delete any document.
-    Add an ownership check here if needed (compare uploader_id to user.userId).
+    Remove an owned document, its source object, and relational chunks.
     """
     document = await ChunkRepository(session).get_owned_document(document_id, user.userId)
     storage = get_s3_storage()
     if document is None and not await storage.document_exists(owner_id=user.userId, document_id=document_id):
         raise HTTPException(status_code=404, detail="Document not found.")
 
-    from app.retrieval.retriever import get_retriever
-    await get_retriever().delete_document(document_id)
+    if document is not None:
+        try:
+            await get_vector_store_service().delete_document(document_id, user.userId)
+        except VectorStoreError as exc:
+            raise HTTPException(status_code=503, detail="Vector storage is unavailable.") from exc
     await storage.delete_document(owner_id=user.userId, document_id=document_id)
     if document is not None:
         await session.delete(document)

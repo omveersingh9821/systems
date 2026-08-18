@@ -67,6 +67,12 @@ def test_rag_query_success(client, auth_headers):
     assert data["sources"][0]["filename"] == "architecture.md"
     assert data["sources"][0]["score"] == 0.95
     assert data["model"] == "gpt-4o-mini"
+    retriever_instance.retrieve.assert_awaited_once_with(
+        MOCK_EMBEDDING,
+        top_k=5,
+        document_id=None,
+        owner_id="test-user-001",
+    )
 
 
 def test_rag_query_returns_sources(client, auth_headers):

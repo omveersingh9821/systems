@@ -62,6 +62,10 @@ export interface IngestResponse {
   chunks_created: number;
   status: string;
   object_key: string;
+  embeddings_created: number;
+  embedding_model: string;
+  embedding_dimensions: number;
+  vectors_stored: number;
 }
 
 export interface StoredDocument {
@@ -95,6 +99,13 @@ export interface DocumentChunkDetail {
   file_size: number;
   status: 'UPLOADING' | 'PROCESSING' | 'PROCESSED' | 'FAILED';
   processing_error: string | null;
+  embedding_status: 'PENDING' | 'EMBEDDING' | 'READY' | 'FAILED';
+  embedding_model: string | null;
+  embedding_dimensions: number | null;
+  embedding_error: string | null;
+  vector_status: 'PENDING' | 'STORING' | 'READY' | 'FAILED';
+  vector_index: string | null;
+  vector_error: string | null;
   created_at: string;
   chunks: {
     items: DocumentChunk[];
@@ -174,7 +185,7 @@ export const genaiApi = {
     return { ...details.data, chunks: chunks.data };
   },
 
-  /** Delete a document from the vector store */
+  /** Delete an owned source document and its relational chunks. */
   deleteDocument: async (documentId: string): Promise<void> => {
     await axios.delete(`${BASE}/documents/${documentId}`);
   },

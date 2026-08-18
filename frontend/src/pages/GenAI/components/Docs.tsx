@@ -1,6 +1,6 @@
 import {
   Bot, ArrowRight, ArrowDown, Server, Database, Layers, Zap,
-  FileText, HardDrive, Shield,
+  FileText, HardDrive, Shield, BrainCircuit,
 } from 'lucide-react';
 
 // ── Shared building blocks ────────────────────────────────────────────────────
@@ -224,8 +224,73 @@ function RAGSection() {
         <div className="grid gap-3 md:grid-cols-2">
           <div className="rounded-lg border border-gray-800 bg-gray-950/50 p-3"><p className="text-xs font-semibold text-blue-400">01 · Document Ingestion</p><p className="mt-1 text-[11px] text-gray-500">Upload, store, parse, and preserve source metadata.</p></div>
           <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3"><p className="text-xs font-semibold text-amber-400">02 · Document Chunking</p><p className="mt-1 text-[11px] text-gray-500">Token-aware 500-token windows, 100-token overlap, PostgreSQL persistence, and reprocessing.</p></div>
+          <div className="rounded-lg border border-purple-500/20 bg-purple-500/5 p-3"><p className="text-xs font-semibold text-purple-400">03 · Embeddings</p><p className="mt-1 text-[11px] text-gray-500">Provider abstraction, validated dimensions, ordered batching, and bounded retries.</p></div>
+          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3"><p className="text-xs font-semibold text-emerald-400">04 · Vector Database</p><p className="mt-1 text-[11px] text-gray-500">Provider-neutral vector storage, batched Pinecone upserts, and tenant-safe metadata filters.</p></div>
         </div>
       </Card>
+    </Section>
+  );
+}
+
+function EmbeddingsSection() {
+  return (
+    <Section icon={BrainCircuit} title="Feature 3 — Embeddings" color="purple">
+      <Card>
+        <p className="text-xs text-gray-400 mb-4 leading-relaxed">
+          Embeddings turn each document chunk into a numeric representation of its meaning.
+          Step 3 generates and validates these vectors, then hands normalized results to the Step 4 vector-store boundary.
+        </p>
+        <div className="flex items-center gap-2 flex-wrap justify-center">
+          <FlowBox label="Document Chunks" sub="ordered source text" color="amber" />
+          <Arrow />
+          <FlowBox label="EmbeddingService" sub="validate · batch · retry" color="purple" />
+          <Arrow />
+          <FlowBox label="EmbeddingProvider" sub="provider-neutral contract" color="blue" />
+          <Arrow />
+          <FlowBox label="Vectors" sub="validated for storage" color="emerald" />
+        </div>
+      </Card>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card>
+          <p className="text-xs font-semibold text-gray-300 mb-2">Batch processing</p>
+          <p className="text-[11px] text-gray-500 leading-relaxed">A 245-chunk document with a batch size of 100 creates three ordered provider requests: 100, 100, and 45 chunks.</p>
+        </Card>
+        <Card>
+          <p className="text-xs font-semibold text-gray-300 mb-2">Compatibility guard</p>
+          <p className="text-[11px] text-gray-500 leading-relaxed">Every result must match the configured model and dimensions. A mismatch fails before any future vector-store write.</p>
+        </Card>
+      </div>
+      <Card>
+        <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider mb-1">Internal API — /api/v1/embeddings</p>
+        <Endpoint method="POST" path="/" desc="Embed one text for authenticated internal diagnostics. Hidden from the normal OpenAPI surface." auth="JWT" />
+        <Endpoint method="POST" path="/batch" desc="Embed a validated list using configured provider-sized batches." auth="JWT" />
+        <Endpoint method="POST" path="/documents/{documentId}" desc="Ownership-check a document and generate vectors for all persisted chunks without storing vectors." auth="JWT + ownership" />
+      </Card>
+    </Section>
+  );
+}
+
+function VectorDatabaseSection() {
+  return (
+    <Section icon={Database} title="Feature 4 — Vector Database" color="emerald">
+      <Card>
+        <p className="text-xs text-gray-400 mb-4 leading-relaxed">
+          VectorStoreService writes validated chunk vectors through a provider-neutral contract. Pinecone is the current provider; application and embedding code do not import its SDK.
+        </p>
+        <div className="flex items-center gap-2 flex-wrap justify-center">
+          <FlowBox label="Validated Embeddings" sub="same model and dimensions" color="purple" />
+          <Arrow />
+          <FlowBox label="VectorStoreService" sub="validate · batch · metadata" color="blue" />
+          <Arrow />
+          <FlowBox label="PineconeVectorStore" sub="provider adapter" color="emerald" />
+          <Arrow />
+          <FlowBox label="Pinecone Index" sub="cosine · serverless" color="emerald" />
+        </div>
+      </Card>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card><p className="text-xs font-semibold text-gray-300 mb-2">Stable and repeatable</p><p className="text-[11px] text-gray-500 leading-relaxed">The PostgreSQL chunk ID is also the Pinecone vector ID, so reprocessing upserts rather than creating duplicates.</p></Card>
+        <Card><p className="text-xs font-semibold text-gray-300 mb-2">Tenant isolation</p><p className="text-[11px] text-gray-500 leading-relaxed">Every query and deletion includes owner_id from the authenticated JWT. The frontend never chooses an owner.</p></Card>
+      </div>
     </Section>
   );
 }
@@ -358,6 +423,8 @@ export default function Docs() {
       <ArchitectureSection />
       <DocumentIngestionSection />
       <RAGSection />
+      <EmbeddingsSection />
+      <VectorDatabaseSection />
       <LiteLLMSection />
       <AuthSection />
       <HealthSection />

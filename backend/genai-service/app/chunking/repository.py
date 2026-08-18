@@ -46,3 +46,11 @@ class ChunkRepository:
             .limit(page_size)
         )
         return list(result.scalars()), total, float(average)
+
+    async def list_for_document(self, document_id: str) -> list[DocumentChunk]:
+        result = await self.session.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.document_id == document_id)
+            .order_by(DocumentChunk.chunk_index)
+        )
+        return list(result.scalars())

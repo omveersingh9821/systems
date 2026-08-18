@@ -37,7 +37,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.api.routes import health, documents, rag, document_store, conversations, document_chunks
+from app.api.routes import health, documents, rag, document_store, conversations, document_chunks, embeddings
 
 log = structlog.get_logger()
 settings = get_settings()
@@ -116,3 +116,4 @@ app.include_router(document_store.router, prefix="/api/v1/documents/store",    t
 app.include_router(rag.router,            prefix="/api/v1/rag",                tags=["rag"])
 app.include_router(conversations.router,  prefix="/api/v1/conversations",      tags=["conversations"])
 app.include_router(document_chunks.router,prefix="/api/v1/documents",          tags=["document-chunks"])
+app.include_router(embeddings.router,     prefix="/api/v1/embeddings",         tags=["internal-embeddings"])
