@@ -50,6 +50,8 @@ from app.embeddings.exceptions import EmbeddingError
 from app.embeddings.service import EmbeddingService
 from app.vector_store.exceptions import VectorStoreError
 from app.vector_store.service import get_vector_store_service
+from app.observability import get_observability
+from app.observability.service import observe_operation
 
 router = APIRouter()
 
@@ -103,10 +105,14 @@ async def _persist_document_chunks(
 ) -> tuple[Document, list]:
     """Application boundary between upload orchestration and chunking domain."""
     settings = get_settings()
+    obs=get_observability()
+    with obs.span("document.extract",attributes={"document.content_type":content_type,"document.size":len(content)}) as span:
+        extracted_text=parse_file(filename,content)
+        span.set(extracted_character_count=len(extracted_text))
     document = Document(
         id=document_id, owner_id=owner_id, filename=filename,
         content_type=content_type, file_size=len(content),
-        extracted_text=parse_file(filename, content), status="PROCESSING",
+        extracted_text=extracted_text, status="PROCESSING",
     )
     session.add(document)
     await session.flush()
@@ -120,6 +126,7 @@ async def _persist_document_chunks(
 
 
 @router.post("", response_model=IngestResponse)
+@observe_operation("document.ingestion")
 async def ingest_document(
     file: UploadFile = File(...),
     user: CurrentUser = Depends(get_current_user),

@@ -10,6 +10,7 @@ from app.chunking.repository import ChunkRepository
 from app.chunking.schemas import ChunkingConfig
 from app.chunking.strategies.base import ChunkingStrategy
 from app.documents.models import Document
+from app.observability import get_observability
 
 log = structlog.get_logger()
 
@@ -24,8 +25,12 @@ class ChunkingService:
     async def process(self, document: Document) -> list[DocumentChunk]:
         started = time.perf_counter()
         metadata = {"document_id": document.id, "filename": document.filename, "content_type": document.content_type}
+        obs=get_observability()
         try:
-            results = self.strategy.chunk(document.extracted_text, self.config, metadata)
+            with obs.span("document.chunk",attributes={"chunking.strategy":"fixed_size_token_window",
+                    "chunking.chunk_size":self.config.chunk_size,"chunking.overlap":self.config.chunk_overlap}) as span:
+                results = self.strategy.chunk(document.extracted_text, self.config, metadata)
+                span.set(chunk_count=len(results),latency=time.perf_counter()-started)
             chunks = [DocumentChunk(document_id=document.id, chunk_index=index, text=result.text, token_count=result.token_count, start_offset=result.start_offset, end_offset=result.end_offset, chunk_metadata=result.metadata) for index, result in enumerate(results)]
             await self.repository.replace_chunks(document.id, chunks)
             document.status = "PROCESSED"

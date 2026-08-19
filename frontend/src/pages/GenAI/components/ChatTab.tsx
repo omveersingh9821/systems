@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Send, Sparkles, User, ChevronDown, ChevronUp, Loader2, History, Plus, Trash2, MessageSquare } from 'lucide-react';
 import { genaiApi, ChatMessage, SourceChunk, ConversationSummary } from '../../../services/genaiApi';
+import { useNavigate } from 'react-router-dom';
 
 function ArtifactMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
   const dimensions = size === 'lg' ? 'w-14 h-14' : size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
@@ -20,6 +21,7 @@ function ArtifactMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
 function SourcesList({ sources }: { sources: SourceChunk[] }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   if (sources.length === 0) return null;
   return (
@@ -34,13 +36,13 @@ function SourcesList({ sources }: { sources: SourceChunk[] }) {
       {open && (
         <div className="divide-y divide-gray-800">
           {sources.map((s, i) => (
-            <div key={i} className="px-3 py-2 bg-gray-950">
+            <button key={i} onClick={() => s.document_id && navigate(`/genai/knowledge-base/${s.document_id}${s.chunk_id ? `?chunk=${encodeURIComponent(s.chunk_id)}` : ''}`)} className="block w-full bg-gray-950 px-3 py-2 text-left hover:bg-gray-900">
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-mono text-blue-400">{s.filename}</span>
                 <span className="text-[9px] text-gray-600">score: {s.score.toFixed(2)}</span>
               </div>
               <p className="text-[10px] text-gray-500 leading-relaxed line-clamp-3">{s.text}</p>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -54,6 +56,7 @@ interface Message {
   sources?: SourceChunk[];
   model?: string;
   error?: boolean;
+  metadata?: string;
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
@@ -68,6 +71,9 @@ export default function ChatTab() {
   const [openingId, setOpeningId] = useState<string>();
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const streamRef = useRef<AbortController>();
+
+  useEffect(() => () => streamRef.current?.abort(), []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -128,29 +134,32 @@ export default function ChatTab() {
     setInput('');
     setLoading(true);
 
+    const assistantIndex = history.length;
+    setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
+    const controller = new AbortController();
+    streamRef.current = controller;
     try {
-      const apiMessages: ChatMessage[] = history
-        .filter(m => !m.error)
-        .map(m => ({ role: m.role, content: m.content }));
-
-      const response = await genaiApi.chat(apiMessages, 5, conversationId);
-      if (response.conversation_id) setConversationId(response.conversation_id);
-      setMessages(prev => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: response.answer,
-          sources: response.sources,
-          model: response.model,
-        },
-      ]);
+      const apiMessages: ChatMessage[] = history.filter(message => !message.error).map(message => ({ role: message.role, content: message.content }));
+      await genaiApi.chatStream(apiMessages, event => {
+        if (event.type === 'error') throw new Error(event.message);
+        if (event.type === 'complete' && event.conversation_id) setConversationId(event.conversation_id);
+        setMessages(prev => prev.map((message, index) => {
+          if (index !== assistantIndex) return message;
+          if (event.type === 'token') return { ...message, content: message.content + event.content };
+          const usage = [event.input_tokens != null ? `${event.input_tokens} in` : '', event.output_tokens != null ? `${event.output_tokens} out` : ''].filter(Boolean).join(' · ');
+          const latency = event.latency != null ? `${event.latency.toFixed(2)}s` : '';
+          const cost = event.estimated_cost != null ? `~$${event.estimated_cost.toFixed(6)}` : '';
+          const request = event.request_id ? `request ${event.request_id.slice(0,8)}` : '';
+          return { ...message, sources: event.sources, model: event.model, metadata: [usage, latency, cost, request].filter(Boolean).join(' · ') };
+        }));
+      }, controller.signal, 5, conversationId);
       await refreshConversations();
-    } catch {
-      setMessages(prev => [
-        ...prev,
-        { role: 'assistant', content: 'Failed to get a response. Is the GenAI service running?', error: true },
-      ]);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const detail = error instanceof Error ? error.message : 'The AI service failed to respond.';
+      setMessages(prev => prev.map((message, index) => index === assistantIndex ? { ...message, content: detail, error: true } : message));
     } finally {
+      streamRef.current = undefined;
       setLoading(false);
       inputRef.current?.focus();
     }
@@ -235,11 +244,11 @@ export default function ChatTab() {
                     : 'bg-gray-800/60 border border-gray-700 text-gray-200'
                 }`}
               >
-                {msg.content}
+                {msg.content || (loading && i === messages.length - 1 ? <Loader2 size={14} className="animate-spin text-gray-400" /> : null)}
               </div>
               {msg.sources && <SourcesList sources={msg.sources} />}
-              {msg.model && (
-                <p className="text-[9px] text-gray-600 mt-1 pl-1">{msg.model}</p>
+              {(msg.model || msg.metadata) && (
+                <p className="text-[9px] text-gray-600 mt-1 pl-1">{[msg.model, msg.metadata].filter(Boolean).join(' · ')}</p>
               )}
             </div>
 
@@ -251,7 +260,7 @@ export default function ChatTab() {
           </div>
         ))}
 
-        {loading && (
+        {loading && messages[messages.length - 1]?.role !== 'assistant' && (
           <div className="flex gap-3 justify-start">
             <ArtifactMark size="sm" />
             <div className="bg-gray-800/60 border border-gray-700 rounded-xl px-4 py-2.5">

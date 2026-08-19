@@ -387,6 +387,32 @@ function HealthSection() {
   );
 }
 
+function AppFlowSection() {
+  const steps = [
+    ['React + existing router', 'Authenticated Chat page; no separate app'],
+    ['Shared API client', 'POST SSE request with the existing JWT'],
+    ['FastAPI + RAGService', 'User-scoped retrieval, context, and prompt'],
+    ['LLMService', 'Validated config, retry, routing, fallback'],
+    ['LiteLLMProvider', 'Normalized provider call and token stream'],
+    ['React answer', 'Tokens now; sources and metadata on completion'],
+  ];
+  return (
+    <Section icon={BrainCircuit} title="Frontend → RAG → LLM flow" color="blue">
+      <Card>
+        <p className="mb-4 text-xs leading-relaxed text-gray-400">The chat stays inside the existing layout, routing, authentication, and permission conventions. Provider objects and credentials never reach the browser.</p>
+        <div className="space-y-2">
+          {steps.map(([label, sub], index) => <div key={label}><FlowBox label={label} sub={sub} color={index === steps.length - 1 ? 'emerald' : 'blue'} />{index < steps.length - 1 && <Arrow dir="down" />}</div>)}
+        </div>
+        <p className="mt-4 text-[11px] text-gray-500">The stream emits <code className="font-mono text-blue-400">token</code>, <code className="font-mono text-emerald-400">complete</code>, or <code className="font-mono text-rose-400">error</code>. Completion adds model, token usage, latency, estimated cost, and source chunks.</p>
+      </Card>
+    </Section>
+  );
+}
+
+function ObservabilityAndChunksSection() {
+  return <Section icon={Layers} title="Observability & Chunk Visualization" color="purple"><div className="grid gap-4 md:grid-cols-2"><Card><h3 className="text-sm font-semibold text-gray-200">OpenTelemetry → Langfuse</h3><p className="mt-2 text-xs leading-relaxed text-gray-500">Each RAG request forms one trace across retrieval, embeddings, vector search, context, prompt and LLM generation. Safe request IDs correlate the UI and structured logs; content capture is disabled by default.</p></Card><Card><h3 className="text-sm font-semibold text-gray-200">Actual persisted chunks</h3><p className="mt-2 text-xs leading-relaxed text-gray-500">Document Details displays PostgreSQL chunk IDs, token counts, offsets and exact adjacent overlap. Search and pagination remain server-side, and Pinecone citations reuse the same identifiers.</p></Card></div></Section>;
+}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export default function Docs() {
@@ -426,6 +452,8 @@ export default function Docs() {
       <EmbeddingsSection />
       <VectorDatabaseSection />
       <LiteLLMSection />
+      <AppFlowSection />
+      <ObservabilityAndChunksSection />
       <AuthSection />
       <HealthSection />
     </div>

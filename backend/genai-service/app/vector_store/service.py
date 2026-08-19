@@ -14,6 +14,7 @@ from app.vector_store.config import VectorStoreConfig, get_vector_store_config
 from app.vector_store.exceptions import VectorStoreConfigurationError, VectorStoreValidationError
 from app.vector_store.models import VectorRecord, VectorSearchResult
 from app.vector_store.providers import PineconeVectorStore, VectorStore
+from app.observability import get_observability
 
 log = structlog.get_logger()
 
@@ -75,8 +76,11 @@ class VectorStoreService:
         for record in records:
             self._validate_record(record)
         started = time.perf_counter()
-        for start in range(0, len(records), self.config.upsert_batch_size):
-            await self.store.upsert(list(records[start : start + self.config.upsert_batch_size]))
+        with get_observability().span("vector_store.upsert",attributes={"db.system":self.store.name,
+                "db.namespace":self.config.index_name,"vector_count":len(records)}) as span:
+            for start in range(0, len(records), self.config.upsert_batch_size):
+                await self.store.upsert(list(records[start : start + self.config.upsert_batch_size]))
+            span.set(latency=time.perf_counter()-started)
         log.info(
             "vector_store.upsert_completed",
             provider=self.store.name,
@@ -139,7 +143,26 @@ class VectorStoreService:
         if document_id:
             clauses.append({"document_id": {"$eq": document_id}})
         metadata_filter = clauses[0] if len(clauses) == 1 else {"$and": clauses}
-        return await self.store.search(vector, top_k, metadata_filter)
+        obs = get_observability()
+        started = time.perf_counter()
+        with obs.span("vector.search", attributes={
+            "db.system": self.store.name,
+            "db.namespace": self.config.index_name,
+            "vector_store": self.store.name,
+            "collection": self.config.index_name,
+            "top_k": top_k,
+            "filter.present": bool(metadata_filter),
+        }) as span:
+            try:
+                results = await self.store.search(vector, top_k, metadata_filter)
+                top_score = max((item.score for item in results), default=None)
+                span.set(result_count=len(results), top_score=top_score)
+                obs.count("retrieval_results", len(results), vector_store=self.store.name)
+                return results
+            finally:
+                obs.observe("retrieval_latency", time.perf_counter() - started,
+                            operation="vector.search", vector_store=self.store.name)
+        # The authorization filter values are intentionally never recorded.
 
     async def delete_document(self, document_id: str, owner_id: str) -> None:
         await self.store.delete(

@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     port: int = 8000
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
+    app_env: str = "development"
+    app_version: str = "0.2.0"
+
+    # ── AI observability ─────────────────────────────────────────────────────
+    observability_enabled: bool = True
+    observability_capture_content: bool = False
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_sample_rate: float = 1.0
+    otel_service_name: str = "genai-service"
 
     # ── Auth ─────────────────────────────────────────────────────────────────
     # Must match jwtSecret in auth-service/config/config.development.json.
@@ -31,6 +42,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
 
     # ── LLM Gateway (LiteLLM) ─────────────────────────────────────────────────
+    llm_provider: str = "litellm"
     # LiteLLM model string — provider inferred from prefix:
     #   "gpt-4o-mini"                           → OpenAI
     #   "anthropic/claude-3-5-haiku-20241022"   → Anthropic
@@ -38,6 +50,10 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     llm_temperature: float = 0.1
     llm_max_tokens: int = 1024
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 2
+    llm_retry_base_seconds: float = 0.25
+    llm_fallback_model: str = ""
 
     # Optional LiteLLM Proxy. When set, generation is routed through this
     # OpenAI-compatible endpoint instead of calling a provider directly.
@@ -107,6 +123,20 @@ class Settings(BaseSettings):
     chunk_size: int = 500
     chunk_overlap: int = 100
     retrieval_top_k: int = 5
+
+    # ── Reranking / offline evaluation ───────────────────────────────────────
+    reranker_enabled: bool = False
+    reranker_provider: str = "local_cross_encoder"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_api_url: str = ""
+    reranker_api_key: str = ""
+    reranker_fallback_to_vector: bool = True
+    retrieval_top_n: int = 20
+    final_top_k: int = 5
+    evaluation_judge_model: str = "gpt-4o-mini"
+    evaluation_max_dataset_size: int = 100
+    evaluation_concurrency: int = 2
+    auth_service_url: str = "http://localhost:3002/api/v1/auth"
 
 
 @lru_cache

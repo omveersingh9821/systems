@@ -21,6 +21,7 @@ from app.embeddings.exceptions import (
 )
 from app.embeddings.models import BatchEmbeddingResult, EmbeddingResult, EmbeddingUsage
 from app.embeddings.providers import EmbeddingProvider, OpenAIEmbeddingProvider
+from app.observability import get_observability
 
 log = structlog.get_logger()
 
@@ -174,6 +175,32 @@ class EmbeddingService:
         return result.embeddings[0]
 
     async def embed_batch(self, texts: Sequence[str]) -> BatchEmbeddingResult:
+        obs = get_observability()
+        started = time.perf_counter()
+        with obs.span(
+            "embedding.generate",
+            kind="embedding",
+            model=self.model,
+            attributes={
+                "gen_ai.operation.name": "embeddings",
+                "gen_ai.provider.name": self.backend,
+                "gen_ai.request.model": self.model,
+                "embedding.dimensions": self.dimensions,
+                "embedding.batch_size": len(texts),
+            },
+            content={"input": list(texts)} if obs.config.capture_content else None,
+        ) as span:
+            try:
+                result = await self._embed_batch_impl(texts)
+                span.set(**{
+                    "gen_ai.usage.input_tokens": result.usage.total_tokens if result.usage else None,
+                })
+                return result
+            finally:
+                obs.observe("embedding_latency", time.perf_counter() - started,
+                            provider=self.backend, model=self.model)
+
+    async def _embed_batch_impl(self, texts: Sequence[str]) -> BatchEmbeddingResult:
         if not texts:
             raise EmbeddingInputError("At least one text is required.")
         if len(texts) > self.config.max_inputs:

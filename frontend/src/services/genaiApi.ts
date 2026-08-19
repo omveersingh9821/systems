@@ -12,6 +12,7 @@ const BASE = 'http://localhost:8000/api/v1';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface SourceChunk {
+  chunk_id: string;
   document_id: string;
   filename: string;
   text: string;
@@ -24,7 +25,20 @@ export interface RAGResponse {
   sources: SourceChunk[];
   model: string;
   conversation_id?: string | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  total_tokens?: number | null;
+  latency?: number | null;
+  estimated_cost?: number | null;
+  retry_count?: number;
+  fallback_used?: boolean;
+  request_id?: string | null;
 }
+
+export type RAGStreamEvent =
+  | { type: 'token'; content: string }
+  | ({ type: 'complete' } & Omit<RAGResponse, 'answer'>)
+  | { type: 'error'; message: string };
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -88,6 +102,11 @@ export interface DocumentChunk {
   token_count: number;
   start_offset: number;
   end_offset: number;
+  character_count: number;
+  overlap_start_offset: number | null;
+  overlap_end_offset: number | null;
+  overlap_character_count: number;
+  page_number: number | null;
   metadata: Record<string, unknown>;
   created_at: string;
 }
@@ -115,6 +134,9 @@ export interface DocumentChunkDetail {
     average_tokens: number;
     chunk_size: number;
     chunk_overlap: number;
+    chunking_strategy: string;
+    total_characters: number;
+    search_query?: string | null;
   };
 }
 
@@ -135,6 +157,63 @@ export const genaiApi = {
       ...(documentId && { document_id: documentId }),
     });
     return data;
+  },
+
+  /** SSE over fetch is used because EventSource cannot POST a JSON body. */
+  queryStream: async (
+    question: string,
+    onEvent: (event: RAGStreamEvent) => void,
+    signal?: AbortSignal,
+    topK = 5,
+    documentId?: string,
+  ): Promise<void> => {
+    const token = localStorage.getItem('dropbox_jwt');
+    const response = await fetch(`${BASE}/rag/query/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ question, top_k: topK, ...(documentId && { document_id: documentId }) }),
+      signal,
+    });
+    if (response.status === 401 || response.status === 403) throw new Error('Your session is not authorized. Please sign in again.');
+    if (!response.ok || !response.body) throw new Error('The AI service is unavailable.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const data = frame.split('\n').find(line => line.startsWith('data: '));
+        if (data) onEvent(JSON.parse(data.slice(6)) as RAGStreamEvent);
+      }
+      if (done) break;
+    }
+  },
+
+  chatStream: async (
+    messages: ChatMessage[],
+    onEvent: (event: RAGStreamEvent) => void,
+    signal?: AbortSignal,
+    topK = 5,
+    conversationId?: string,
+  ): Promise<void> => {
+    const token = localStorage.getItem('dropbox_jwt');
+    const response = await fetch(`${BASE}/rag/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ messages, top_k: topK, ...(conversationId && { conversation_id: conversationId }) }), signal,
+    });
+    if (response.status === 401 || response.status === 403) throw new Error('Your session is not authorized. Please sign in again.');
+    if (!response.ok || !response.body) throw new Error('The AI service is unavailable.');
+    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read(); buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split('\n\n'); buffer = frames.pop() ?? '';
+      for (const frame of frames) { const data = frame.split('\n').find(line => line.startsWith('data: ')); if (data) onEvent(JSON.parse(data.slice(6)) as RAGStreamEvent); }
+      if (done) break;
+    }
   },
 
   /** Multi-turn RAG chat */
@@ -177,12 +256,24 @@ export const genaiApi = {
     return data;
   },
 
-  getDocumentChunks: async (documentId: string, page = 1, pageSize = 20): Promise<DocumentChunkDetail> => {
+  getDocumentChunks: async (documentId: string, page = 1, pageSize = 20, filters?: {
+    q?: string; min_tokens?: number; max_tokens?: number; min_characters?: number; max_characters?: number;
+  }): Promise<DocumentChunkDetail> => {
     const [details, chunks] = await Promise.all([
       axios.get<Omit<DocumentChunkDetail, 'chunks'>>(`${BASE}/documents/${documentId}/details`),
-      axios.get<DocumentChunkDetail['chunks']>(`${BASE}/documents/${documentId}/chunks`, { params: { page, page_size: pageSize } }),
+      axios.get<DocumentChunkDetail['chunks']>(`${BASE}/documents/${documentId}/chunks`, { params: { page, page_size: pageSize, ...filters } }),
     ]);
     return { ...details.data, chunks: chunks.data };
+  },
+
+  getDocumentChunk: async (documentId: string, chunkId: string): Promise<DocumentChunk> => {
+    const { data } = await axios.get<DocumentChunk>(`${BASE}/documents/${documentId}/chunks/${chunkId}`);
+    return data;
+  },
+
+  getDocumentChunkByIndex: async (documentId: string, chunkIndex: number): Promise<DocumentChunk> => {
+    const { data } = await axios.get<DocumentChunk>(`${BASE}/documents/${documentId}/chunks/index/${chunkIndex}`);
+    return data;
   },
 
   /** Delete an owned source document and its relational chunks. */

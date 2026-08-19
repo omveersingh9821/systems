@@ -35,17 +35,36 @@ class ChunkRepository:
         await self.session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
         self.session.add_all(chunks)
 
-    async def page(self, document_id: str, page: int, page_size: int):
-        total = await self.session.scalar(select(func.count()).select_from(DocumentChunk).where(DocumentChunk.document_id == document_id)) or 0
-        average = await self.session.scalar(select(func.avg(DocumentChunk.token_count)).where(DocumentChunk.document_id == document_id)) or 0
+    async def page(self, document_id: str, page: int, page_size: int, *, query: str | None = None,
+                   min_tokens: int | None = None, max_tokens: int | None = None,
+                   min_characters: int | None = None, max_characters: int | None = None):
+        filters = [DocumentChunk.document_id == document_id]
+        if query: filters.append(DocumentChunk.text.ilike(f"%{query}%"))
+        if min_tokens is not None: filters.append(DocumentChunk.token_count >= min_tokens)
+        if max_tokens is not None: filters.append(DocumentChunk.token_count <= max_tokens)
+        character_count = DocumentChunk.end_offset - DocumentChunk.start_offset
+        if min_characters is not None: filters.append(character_count >= min_characters)
+        if max_characters is not None: filters.append(character_count <= max_characters)
+        total = await self.session.scalar(select(func.count()).select_from(DocumentChunk).where(*filters)) or 0
+        average = await self.session.scalar(select(func.avg(DocumentChunk.token_count)).where(*filters)) or 0
         result = await self.session.execute(
             select(DocumentChunk)
-            .where(DocumentChunk.document_id == document_id)
+            .where(*filters)
             .order_by(DocumentChunk.chunk_index)
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
         return list(result.scalars()), total, float(average)
+
+    async def get_chunk(self, document_id: str, chunk_id: str) -> DocumentChunk | None:
+        result = await self.session.execute(select(DocumentChunk).where(
+            DocumentChunk.document_id == document_id, DocumentChunk.chunk_id == chunk_id))
+        return result.scalar_one_or_none()
+
+    async def get_by_index(self, document_id: str, chunk_index: int) -> DocumentChunk | None:
+        result = await self.session.execute(select(DocumentChunk).where(
+            DocumentChunk.document_id == document_id, DocumentChunk.chunk_index == chunk_index))
+        return result.scalar_one_or_none()
 
     async def list_for_document(self, document_id: str) -> list[DocumentChunk]:
         result = await self.session.execute(

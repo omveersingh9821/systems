@@ -32,6 +32,11 @@ class ChunkResponse(BaseModel):
     token_count: int
     start_offset: int
     end_offset: int
+    character_count: int
+    overlap_start_offset: Optional[int] = None
+    overlap_end_offset: Optional[int] = None
+    overlap_character_count: int = 0
+    page_number: Optional[int] = None
     metadata: dict
     created_at: datetime
 
@@ -44,6 +49,9 @@ class ChunkPage(BaseModel):
     average_tokens: float
     chunk_size: int
     chunk_overlap: int
+    chunking_strategy: str = "fixed_size_token_window"
+    total_characters: int = 0
+    search_query: Optional[str] = None
 
 
 class DocumentMetadataResponse(BaseModel):
