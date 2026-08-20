@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Optional
 
 from app.vector_store.service import VectorStoreService, get_vector_store_service
+from app.filtering.schemas import RetrievalFilter
 
 
 class VectorRetriever:
@@ -24,6 +25,7 @@ class VectorRetriever:
         top_k: int = 5,
         document_id: Optional[str] = None,
         owner_id: Optional[str] = None,
+        metadata_filters: RetrievalFilter | None = None,
     ) -> list[dict]:
         if not owner_id:
             raise ValueError("owner_id is required for vector retrieval")
@@ -32,6 +34,7 @@ class VectorRetriever:
             owner_id=owner_id,
             top_k=top_k,
             document_id=document_id,
+            metadata_filters=metadata_filters,
         )
         return [{**result.metadata, "score": result.score} for result in results]
 

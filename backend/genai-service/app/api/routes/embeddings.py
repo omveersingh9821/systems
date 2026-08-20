@@ -144,6 +144,11 @@ async def embed_document_chunks(
     document.vector_index = vector_service.config.index_name
     document.vector_error = None
     await session.commit()
+    from app.retrieval.keyword import get_keyword_index
+    get_keyword_index().index_document(document.id,[{"chunk_id":c.chunk_id,"chunk_index":c.chunk_index,
+        "text":c.text,"metadata":{**c.chunk_metadata,"content_type":document.content_type,
+        "document_version":1,"visibility":"private"}} for c in chunks],owner_user_id=document.owner_id,
+        document_metadata={"filename":document.filename,"content_type":document.content_type})
     return DocumentEmbeddingResponse(
         document_id=document_id,
         chunk_count=len(result.embeddings),

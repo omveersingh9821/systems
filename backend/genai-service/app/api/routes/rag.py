@@ -10,6 +10,7 @@ from app.llm.streaming import SSEStreamService
 from app.rag.schemas import RAGResult, SourceChunk
 from app.rag.service import RAGService
 from app.observability.context import get_request_id
+from app.filtering.schemas import UserSearchFilters
 import structlog
 
 router = APIRouter()
@@ -19,6 +20,7 @@ class RAGQuery(BaseModel):
     question: str = Field(min_length=1, max_length=10000)
     top_k: int = Field(default=5, ge=1, le=20)
     document_id: Optional[str] = None
+    filters: UserSearchFilters | None = None
 
 class ChatMessage(BaseModel):
     role: str
@@ -29,6 +31,7 @@ class ChatRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     document_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    filters: UserSearchFilters | None = None
 
 class RAGResponse(BaseModel):
     answer: str
@@ -54,12 +57,16 @@ def response(result: RAGResult, conversation_id=None):
 
 @router.post("/query", response_model=RAGResponse)
 async def rag_query(body: RAGQuery, user: CurrentUser = Depends(get_current_user)):
-    return response(await RAGService().query(body.question, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId))
+    kwargs={"top_k":body.top_k,"document_id":body.document_id,"owner_id":user.userId}
+    if body.filters is not None: kwargs["filters"]=body.filters
+    return response(await RAGService().query(body.question, **kwargs))
 
 @router.post("/chat", response_model=RAGResponse)
 async def rag_chat(body: ChatRequest, user: CurrentUser = Depends(get_current_user)):
     messages = [m.model_dump() for m in body.messages]
-    result = await RAGService().chat(messages, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId)
+    kwargs={"top_k":body.top_k,"document_id":body.document_id,"owner_id":user.userId}
+    if body.filters is not None: kwargs["filters"]=body.filters
+    result = await RAGService().chat(messages, **kwargs)
     conversation_id = body.conversation_id
     last_user = next((m.content for m in reversed(body.messages) if m.role == "user"), None)
     if last_user:
@@ -74,7 +81,7 @@ async def rag_query_stream(body: RAGQuery, user: CurrentUser = Depends(get_curre
     async def events():
         model = None; usage = None; metadata = {}
         try:
-            async for kind, value in RAGService().stream_query(body.question, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId):
+            async for kind, value in RAGService().stream_query(body.question, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId, filters=body.filters):
                 if kind == "token":
                     model = value.model or model
                     yield SSEStreamService.event("token", content=value.content)
@@ -101,7 +108,7 @@ async def rag_chat_stream(body: ChatRequest, user: CurrentUser = Depends(get_cur
     async def events():
         model = None; usage = None; metadata = {}; answer = ""
         try:
-            async for kind, value in RAGService().stream_chat(messages, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId):
+            async for kind, value in RAGService().stream_chat(messages, top_k=body.top_k, document_id=body.document_id, owner_id=user.userId, filters=body.filters):
                 if kind == "token":
                     answer += value.content; model = value.model or model
                     yield SSEStreamService.event("token", content=value.content)

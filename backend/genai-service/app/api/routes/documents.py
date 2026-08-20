@@ -213,6 +213,14 @@ async def ingest_document(
     document.vector_index = vector_service.config.index_name
     document.vector_error = None
     await session.commit()
+    from app.retrieval.keyword import get_keyword_index
+    get_keyword_index().index_document(document.id,[{
+        "chunk_id": getattr(c,"chunk_id",f"{document.id}:{index}"), "chunk_index": getattr(c,"chunk_index",index), "text": c.text,
+        "metadata": {**getattr(c,"chunk_metadata",{}), "content_type": document.content_type,
+                     "created_at": getattr(document,"created_at",None).isoformat() if getattr(document,"created_at",None) else None,
+                     "document_version": 1, "visibility": "private"},
+    } for index,c in enumerate(chunks)],owner_user_id=document.owner_id,
+        document_metadata={"filename":document.filename,"content_type":document.content_type})
 
     await get_document_list_cache().invalidate(user.userId)
 
@@ -268,5 +276,7 @@ async def delete_document(
     if document is not None:
         await session.delete(document)
         await session.commit()
+    from app.retrieval.keyword import get_keyword_index
+    get_keyword_index().delete_document(document_id)
     await get_document_list_cache().invalidate(user.userId)
     return DeleteResponse(document_id=document_id, status="deleted")

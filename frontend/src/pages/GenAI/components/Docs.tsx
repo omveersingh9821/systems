@@ -413,6 +413,25 @@ function ObservabilityAndChunksSection() {
   return <Section icon={Layers} title="Observability & Chunk Visualization" color="purple"><div className="grid gap-4 md:grid-cols-2"><Card><h3 className="text-sm font-semibold text-gray-200">OpenTelemetry → Langfuse</h3><p className="mt-2 text-xs leading-relaxed text-gray-500">Each RAG request forms one trace across retrieval, embeddings, vector search, context, prompt and LLM generation. Safe request IDs correlate the UI and structured logs; content capture is disabled by default.</p></Card><Card><h3 className="text-sm font-semibold text-gray-200">Actual persisted chunks</h3><p className="mt-2 text-xs leading-relaxed text-gray-500">Document Details displays PostgreSQL chunk IDs, token counts, offsets and exact adjacent overlap. Search and pagination remain server-side, and Pinecone citations reuse the same identifiers.</p></Card></div></Section>;
 }
 
+function QueryTransformationSection() {
+  const topics = [
+    ['Why transform?', 'Conversational wording is not always an effective search query. The original question is always preserved for the final answer.'],
+    ['Router', 'Selects Direct, Rewrite, Multi-Query, HyDE, or Decompose conservatively; it does not run every strategy.'],
+    ['Rewrite + history', 'Resolves references using only bounded recent messages and produces a standalone query—not an answer.'],
+    ['Multi-Query', 'Creates a small deduplicated set of phrasings, searches concurrently, then merges stable chunk IDs with RRF.'],
+    ['HyDE', 'Creates ephemeral hypothetical retrieval text. It is never stored, cited, or used as factual answer context.'],
+    ['Decomposition', 'Splits comparisons into bounded atomic sub-questions without recursion, then merges evidence before one final answer.'],
+    ['Security', 'Every generated query receives the same mandatory server-built owner and metadata filters.'],
+    ['Fallback', 'Timeouts, provider failures, and invalid structured output fall back to the untouched original query.'],
+    ['Latency and cost', 'Limits on history, queries, sub-questions, timeout, and concurrency prevent unbounded LLM and search work.'],
+    ['Evaluation', 'Compare each strategy against Direct using recall, MRR, precision, groundedness, relevance, latency, tokens, and cost.'],
+  ];
+  return <Section icon={BrainCircuit} title="10 · Query Transformation" color="amber">
+    <Card><div className="flex flex-wrap items-center justify-center gap-2"><FlowBox label="Original Question" color="gray"/><Arrow/><FlowBox label="Strategy Router" sub="one bounded strategy" color="amber"/><Arrow/><FlowBox label="Secured Hybrid Retrieval" color="emerald"/><Arrow/><FlowBox label="Real Chunks → Answer" color="purple"/></div></Card>
+    <div className="grid gap-3 md:grid-cols-2">{topics.map(([title,body])=><Card key={title}><h3 className="text-xs font-semibold text-gray-200">{title}</h3><p className="mt-1 text-[11px] leading-relaxed text-gray-500">{body}</p></Card>)}</div>
+  </Section>;
+}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export default function Docs() {
@@ -454,6 +473,7 @@ export default function Docs() {
       <LiteLLMSection />
       <AppFlowSection />
       <ObservabilityAndChunksSection />
+      <QueryTransformationSection />
       <AuthSection />
       <HealthSection />
     </div>

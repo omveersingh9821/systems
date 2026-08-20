@@ -15,6 +15,7 @@ from app.vector_store.exceptions import VectorStoreConfigurationError, VectorSto
 from app.vector_store.models import VectorRecord, VectorSearchResult
 from app.vector_store.providers import PineconeVectorStore, VectorStore
 from app.observability import get_observability
+from app.filtering.schemas import RetrievalFilter
 
 log = structlog.get_logger()
 
@@ -132,6 +133,7 @@ class VectorStoreService:
         owner_id: str,
         top_k: int,
         document_id: str | None = None,
+        metadata_filters: RetrievalFilter | None = None,
     ) -> list[VectorSearchResult]:
         if len(vector) != self.config.dimensions:
             raise VectorStoreValidationError(
@@ -142,6 +144,21 @@ class VectorStoreService:
         clauses: list[dict[str, Any]] = [{"owner_id": {"$eq": owner_id}}]
         if document_id:
             clauses.append({"document_id": {"$eq": document_id}})
+        filters = metadata_filters
+        if filters:
+            if filters.organization_id:
+                clauses.append({"organization_id": {"$eq": filters.organization_id}})
+            if filters.category:
+                clauses.append({"category": {"$in": filters.category}})
+            if filters.document_type:
+                clauses.append({"content_type": {"$in": filters.document_type}})
+            if filters.tags:
+                clauses.append({"tags": {"$in": filters.tags}})
+            if filters.created_from or filters.created_to:
+                date_filter = {}
+                if filters.created_from: date_filter["$gte"] = filters.created_from.isoformat()
+                if filters.created_to: date_filter["$lte"] = filters.created_to.isoformat()
+                clauses.append({"created_at": date_filter})
         metadata_filter = clauses[0] if len(clauses) == 1 else {"$and": clauses}
         obs = get_observability()
         started = time.perf_counter()
