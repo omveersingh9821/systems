@@ -28,3 +28,7 @@ class RetrievalResult(BaseModel):
     vector_failed:bool=False
     keyword_failed:bool=False
     fallback_used:bool=False
+    vector_count:int=0
+    keyword_count:int=0
+    vector_latency_ms:float|None=None
+    keyword_latency_ms:float|None=None

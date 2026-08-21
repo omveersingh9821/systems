@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
+import {getHealthServices} from '../../../config/serviceRegistry';
 
-interface ServiceDef {
-  label: string;
-  url: string;
-}
-
-const SERVICES: ServiceDef[] = [
-  { label: 'Auth Service',    url: 'http://localhost:3003/health' },
-  { label: 'Dropbox Service', url: 'http://localhost:3002/health' },
-];
+const SERVICES = getHealthServices();
 
 type HealthStatus = 'checking' | 'healthy' | 'unreachable';
 

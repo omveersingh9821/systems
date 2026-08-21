@@ -1,7 +1,14 @@
+PYTHON := .venv/bin/python
+MONGODB_URI ?= mongodb://localhost:27017
+export MONGODB_URI
+
+setup:
+	uv pip install --python $(PYTHON) -r requirements.txt
+
 dev:
-	python3 -m uvicorn app.main:app --reload --port 8000
+	$(PYTHON) -m uvicorn app.main:app --reload --port 8000
 
 test:
-	python3 -m pytest
+	$(PYTHON) -m pytest
 
-.PHONY: dev test
+.PHONY: setup dev test

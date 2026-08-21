@@ -14,14 +14,15 @@ from app.reranking.service import RerankingService
 from app.core.config import get_settings
 from app.query_transform import QueryTransformationService
 from app.retrieval.fusion import ReciprocalRankFusion
+from app.pipeline_trace import get_pipeline_trace
 
 class RAGService:
     def __init__(self, embedding_service=None, retrieval_service: VectorRetriever | None=None,
                  llm_service: LLMService | None=None, context_builder=None, prompt_builder=None, observability=None,
                  hybrid_retrieval=None, filter_service=None, reranking_service=None,query_transformer=None):
         self._legacy_retrieval = embedding_service is not None or retrieval_service is not None
-        self.embedding_service = embedding_service or EmbeddingService()
-        self.retrieval_service = retrieval_service or get_retriever()
+        self.embedding_service = embedding_service or (EmbeddingService() if self._legacy_retrieval else None)
+        self.retrieval_service = retrieval_service or (get_retriever() if self._legacy_retrieval else None)
         self.llm_service = llm_service or LLMService()
         self.context_builder = context_builder or ContextBuilder()
         self.prompt_builder = prompt_builder or PromptBuilder()
@@ -41,19 +42,52 @@ class RAGService:
                     chunks = await self.retrieval_service.retrieve(vector, top_k=top_k, document_id=document_id, owner_id=owner_id)
                 else:
                     secured=self.filter_service.build(owner_user_id=owner_id,user_filters=filters,forced_document_id=document_id)
+                    trace=get_pipeline_trace()
+                    if trace:trace.add("SECURITY_FILTER",output_summary={"mandatory_owner_filter":True,
+                        "organization_filter":bool(secured.organization_id),"document_filter":bool(secured.document_id),
+                        "optional_filter_count":len(secured.category)+len(secured.tags)+len(secured.document_type)+int(bool(secured.created_from or secured.created_to))})
                     transformed=await self.query_transformer.transform(question,history)
+                    if trace:trace.add("QUERY_TRANSFORMATION",duration_ms=transformed.latency_ms,
+                        output_summary={"strategy":transformed.strategy.value,"query_count":len(transformed.queries),
+                            "failed":transformed.transformation_failed,"fallback_strategy":transformed.fallback_strategy.value if transformed.fallback_strategy else None},
+                        debug_data={"rewritten_query":transformed.rewritten_query,"queries":transformed.queries,
+                            "sub_queries":transformed.sub_queries,"hypothetical_document_preview":(transformed.hypothetical_document or "")[:500] or None})
                     # All generated queries reuse exactly the same trusted filter. HyDE text is
                     # retrieval-only and never enters context, persistence, citations, or the final prompt.
                     results=await asyncio.gather(*[self.hybrid_retrieval.retrieve(q,secured,max(self.settings.retrieval_top_n,top_k)) for q in transformed.queries])
+                    if trace:
+                        trace.add("VECTOR_SEARCH",status="FAILED" if all(r.vector_failed for r in results) else "SUCCESS",
+                            output_summary={"enabled":self.settings.retrieval_strategy.upper()!="KEYWORD_ONLY","candidate_count":sum(r.vector_count for r in results),
+                                "provider":"pinecone","collection":self.settings.pinecone_index,"latency_ms":sum(r.vector_latency_ms or 0 for r in results),
+                                "filters_applied":True})
+                        trace.add("KEYWORD_SEARCH",status="FAILED" if all(r.keyword_failed for r in results) else "SUCCESS",
+                            output_summary={"enabled":self.settings.retrieval_strategy.upper()!="VECTOR_ONLY","candidate_count":sum(r.keyword_count for r in results),
+                                "provider":"in_memory_bm25","latency_ms":sum(r.keyword_latency_ms or 0 for r in results),"filters_applied":True})
                     lists=[result.candidates for result in results]
                     candidates=lists[0] if len(lists)==1 else ReciprocalRankFusion(self.settings.rrf_k).fuse(*lists,limit=max(self.settings.retrieval_top_n,top_k))
+                    if trace:
+                        trace.add("RRF_FUSION",output_summary={"enabled":self.settings.retrieval_strategy.upper()=="HYBRID" or len(lists)>1,
+                            "rrf_k":self.settings.rrf_k,"output_count":len(candidates)})
+                        trace.add("TOP_N",output_summary={"top_n":len(candidates),"candidates":[{
+                            "chunk_id":c.chunk_id,"document_id":c.document_id,"filename":c.metadata.get("filename"),
+                            "chunk_index":c.metadata.get("chunk_index"),"page_number":c.metadata.get("page_number"),
+                            "vector_rank":c.vector_rank,"vector_score":c.vector_score,"keyword_rank":c.keyword_rank,
+                            "keyword_score":c.keyword_score,"fusion_rank":c.fusion_rank,"fusion_score":c.fusion_score,
+                            "preview":c.content[:180]} for c in candidates]})
                     raw=[candidate.as_chunk() for candidate in candidates]
                     reranked=await self.reranking_service.rerank(question,raw,top_k)
+                    if trace:trace.add("RERANKING",output_summary={"enabled":self.reranking_service.enabled,"provider":reranked.provider,
+                        "failed":reranked.failed,"fallback_to_retrieval_order":reranked.fallback_to_vector_ranking,
+                        "before":[{"chunk_id":c.get("chunk_id"),"rank":i+1,"score":c.get("score")} for i,c in enumerate(raw)],
+                        "after":[{"chunk_id":c.chunk_id,"final_rank":c.final_rank,"reranker_score":c.reranker_score} for c in reranked.candidates]})
                     chunks=[]
                     for item in reranked.candidates:
                         chunk=dict(item.data);chunk["reranker_score"]=item.reranker_score;chunk["final_rank"]=item.final_rank
                         if item.reranker_score is not None: chunk["score"]=item.reranker_score
                         chunks.append(chunk)
+                    if trace:trace.add("TOP_K",output_summary={"top_k":len(chunks),"chunks":[{"chunk_id":c.get("chunk_id"),
+                        "document_id":c.get("document_id"),"chunk_index":c.get("chunk_index"),"filename":c.get("filename"),
+                        "score":c.get("score"),"selected":True,"preview":c.get("text","")[:180]} for c in chunks]})
                 scores=[float(chunk.get("score",0)) for chunk in chunks]
                 span.set(result_count=len(chunks),top_score=max(scores,default=None),retrieval_scores=scores[:20],vector_store="pinecone")
                 return chunks
@@ -66,6 +100,10 @@ class RAGService:
             context=self.context_builder.build(chunks)
             token_counts=[chunk.get("token_count") for chunk in chunks if isinstance(chunk.get("token_count"),int)]
             span.set(context_character_count=len(context),context_token_count=sum(token_counts) if token_counts else None)
+            trace=get_pipeline_trace()
+            if trace:trace.add("CONTEXT_BUILDING",duration_ms=(time.perf_counter()-started)*1000,output_summary={"chunk_count":len(chunks),
+                "character_count":len(context),"token_count":sum(token_counts) if token_counts else None,
+                "documents":list(dict.fromkeys(c.get("filename","unknown") for c in chunks))})
             return context
 
     def _query_prompt(self,question,chunks):
@@ -90,6 +128,11 @@ class RAGService:
             try:
                 chunks=await self._retrieve(question,top_k,document_id,owner_id,filters)
                 result=await self.llm_service.generate(self._query_prompt(question,chunks),task="rag")
+                trace=get_pipeline_trace()
+                if trace:trace.add("LLM_GENERATION",duration_ms=(result.latency_seconds or 0)*1000,output_summary={"model":result.model,
+                    "provider":getattr(self.llm_service.provider,"name","unknown"),"input_tokens":result.usage.input_tokens if result.usage else None,
+                    "output_tokens":result.usage.output_tokens if result.usage else None,"total_tokens":result.usage.total_tokens if result.usage else None,
+                    "estimated_cost":result.estimated_cost})
                 span.set(model=result.model,provider=getattr(self.llm_service.provider,"name","unknown"),
                     retrieval_result_count=len(chunks),fallback_used=result.fallback_used,retry_count=result.retry_count)
                 return RAGResult(answer=result.content,sources=self.sources(chunks),model=result.model,usage=result.usage,

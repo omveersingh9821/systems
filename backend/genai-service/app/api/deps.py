@@ -24,9 +24,10 @@ JWT payload shape (from auth-service):
 """
 
 import jwt
+import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel,Field
 
 from app.core.config import get_settings, Settings
 
@@ -85,3 +86,22 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token.",
         )
+
+class EffectivePermissions(BaseModel):
+    permissions:list[str]=Field(default_factory=list)
+    isRootUser:bool=False
+
+async def get_effective_permissions(credentials:HTTPAuthorizationCredentials=Depends(bearer),settings:Settings=Depends(get_settings))->EffectivePermissions:
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            response=await client.get(settings.auth_permissions_url,headers={"Authorization":f"Bearer {credentials.credentials}"})
+        if response.status_code in (401,403):raise HTTPException(status_code=403,detail="Permission denied.")
+        response.raise_for_status();return EffectivePermissions.model_validate(response.json())
+    except HTTPException:raise
+    except Exception as exc:raise HTTPException(status_code=503,detail="Permission service is unavailable.") from exc
+
+def require_permission(key:str):
+    async def dependency(value:EffectivePermissions=Depends(get_effective_permissions)):
+        if not value.isRootUser and key not in value.permissions:raise HTTPException(status_code=403,detail="Permission denied.")
+        return value
+    return dependency

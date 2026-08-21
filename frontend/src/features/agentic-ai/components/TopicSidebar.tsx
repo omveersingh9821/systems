@@ -1,0 +1,2 @@
+import {agentTopics} from '../config/topics';
+export default function TopicSidebar({selected,onSelect}:{selected:string;onSelect:(key:string)=>void}){const groups=[...new Set(agentTopics.map(t=>t.group))];return <aside className="agent-topic-sidebar">{groups.map(group=><div key={group}><p className="agent-topic-group">{group}</p>{agentTopics.filter(t=>t.group===group).map(t=><button key={t.key} onClick={()=>onSelect(t.key)} className={`agent-topic-item ${selected===t.key?'active':''}`}><span>{String(t.order).padStart(2,'0')}</span>{t.title}</button>)}</div>)}</aside>}

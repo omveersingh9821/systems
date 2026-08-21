@@ -57,6 +57,14 @@ const ALL_PERMISSIONS: Record<string, string[]> = {
     'rbac:policies:view',
     'rbac:policies:manage',
   ],
+  'GenAI - Pipeline': [
+    'genai:pipeline:view',
+    'genai:pipeline:debug',
+    'genai:pipeline:admin',
+    'genai:agents:use',
+    'genai:agents:debug',
+    'genai:agents:admin',
+  ],
   'URL Shortener - Links': [
     'urlshortener:links:read',
     'urlshortener:links:create',

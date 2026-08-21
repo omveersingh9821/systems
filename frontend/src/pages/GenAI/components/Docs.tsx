@@ -1,7 +1,8 @@
 import {
   Bot, ArrowRight, ArrowDown, Server, Database, Layers, Zap,
-  FileText, HardDrive, Shield, BrainCircuit,
+  FileText, HardDrive, Shield, BrainCircuit, Network,
 } from 'lucide-react';
+import { ragConcepts } from '../ragConcepts';
 
 // ── Shared building blocks ────────────────────────────────────────────────────
 
@@ -432,6 +433,12 @@ function QueryTransformationSection() {
   </Section>;
 }
 
+function PipelineVisualizationSection(){return <Section icon={Network} title="RAG Pipeline Visualization" color="emerald"><Card><p className="text-xs leading-relaxed text-gray-400">The pipeline page is an execution viewer, not the parameter lab. Ingestion nodes come from persisted document, chunk, embedding, and Pinecone status. Query nodes are collected inside the actual secured hybrid retrieval and LiteLLM request.</p><div className="mt-4 flex flex-wrap items-center justify-center gap-2"><FlowBox label="Real document / question" color="blue"/><Arrow/><FlowBox label="Actual backend steps" color="emerald"/><Arrow/><FlowBox label="Clickable safe summaries" color="purple"/><Arrow/><FlowBox label="Existing chunk viewer" color="amber"/></div><p className="mt-4 text-[11px] text-gray-500">User, debug, and admin detail levels are enforced by Auth Service permissions. Unknown timings and vectors remain unavailable; progress is never invented.</p></Card></Section>}
+
+function AgenticAISection(){return <Section icon={BrainCircuit} title="Agentic AI · Phases 1–3" color="purple"><Card><p className="text-xs leading-relaxed text-gray-400">The additive agent runtime asks LiteLLM for structured tool calls, resolves only allow-listed tools, validates every argument with Pydantic, executes the existing secured RAG service, appends tool results to messages, and repeats within hard iteration, tool-call, and timeout limits.</p><div className="mt-4 flex flex-wrap items-center justify-center gap-2"><FlowBox label="User goal" color="gray"/><Arrow/><FlowBox label="Bounded runtime" color="purple"/><Arrow/><FlowBox label="Validated RAG tool" color="amber"/><Arrow/><FlowBox label="Observation ↶ LLM" color="emerald"/><Arrow/><FlowBox label="Final answer" color="blue"/></div><div className="mt-4 grid gap-3 md:grid-cols-3"><FlowBox label="Phase 1" sub="fundamentals · architecture" color="blue"/><FlowBox label="Phase 2" sub="schema · registry · execution" color="amber"/><FlowBox label="Phase 3" sub="state · loop · events" color="purple"/></div><p className="mt-4 text-[11px] text-gray-500">The UI exposes structured actions, validated arguments, results, status, latency, and errors. Hidden chain-of-thought is never requested, stored, or displayed.</p></Card></Section>}
+
+function RagLearningMap(){const status={implemented:'border-emerald-500/25 bg-emerald-500/5 text-emerald-400',partial:'border-amber-500/25 bg-amber-500/5 text-amber-400',planned:'border-gray-700 bg-gray-900 text-gray-500'};return <Section icon={Network} title="Complete RAG Learning Map" color="blue"><div className="rounded-2xl border border-gray-800 bg-gradient-to-br from-gray-900 via-gray-950 to-blue-950/20 p-5"><div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-sm font-semibold text-gray-100">Every concept implemented so far</h3><p className="mt-1 text-[11px] text-gray-500">This registry is synchronized with backend Markdown documentation and must be extended with every future GenAI feature.</p></div><span className="rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1 text-[10px] text-blue-300">{ragConcepts.length} documented stages</span></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{ragConcepts.map((concept,index)=><article key={concept.id} className="group relative overflow-hidden rounded-xl border border-gray-800 bg-gray-900/80 p-4 transition hover:-translate-y-1 hover:border-blue-500/35 hover:shadow-xl hover:shadow-blue-950/20"><div className="absolute right-3 top-2 font-mono text-3xl font-bold text-gray-800/70">{concept.id}</div><div className="relative"><span className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-wider ${status[concept.status]}`}>{concept.status}</span><h4 className="mt-3 text-sm font-semibold text-gray-200">{concept.title}</h4><p className="mt-2 text-[11px] leading-5 text-gray-500">{concept.summary}</p><div className="mt-3 flex flex-wrap gap-1.5">{concept.topics.map(topic=><span key={topic} className="rounded-md bg-gray-950 px-2 py-1 text-[9px] text-gray-500">{topic}</span>)}</div><p className="mt-3 border-t border-gray-800 pt-3 text-[9px] text-blue-400/70">Docs · {concept.doc}</p></div>{index<ragConcepts.length-1&&<span className="absolute -bottom-4 left-1/2 hidden h-5 w-px bg-blue-500/20 md:block"/>}</article>)}</div></div></Section>}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export default function Docs() {
@@ -466,6 +473,7 @@ export default function Docs() {
       </div>
 
       <ArchitectureSection />
+      <RagLearningMap />
       <DocumentIngestionSection />
       <RAGSection />
       <EmbeddingsSection />
@@ -474,6 +482,8 @@ export default function Docs() {
       <AppFlowSection />
       <ObservabilityAndChunksSection />
       <QueryTransformationSection />
+      <PipelineVisualizationSection />
+      <AgenticAISection />
       <AuthSection />
       <HealthSection />
     </div>

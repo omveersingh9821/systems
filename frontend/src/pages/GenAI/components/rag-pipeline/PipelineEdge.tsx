@@ -1,0 +1,1 @@
+export default function PipelineEdge({active=false}:{active?:boolean}){return <div aria-hidden="true" className={`rag-flow-edge ${active?'is-active':''}`}><span className="rag-flow-track"/><span className="rag-flow-packet"/></div>}

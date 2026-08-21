@@ -1,0 +1,2 @@
+import {useState} from 'react';import {agentService} from '../services/agentService';import type {AgentState} from '../types/agent';
+export function useAgentState(){const [state,setState]=useState<AgentState>();const [loading,setLoading]=useState(false);const [error,setError]=useState('');const run=async(question:string)=>{setLoading(true);setError('');try{setState(await agentService.run(question))}catch(e:any){setError(e?.response?.data?.detail||'The live agent is unavailable.')}finally{setLoading(false)}};return{state,loading,error,run};}

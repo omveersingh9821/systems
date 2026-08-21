@@ -146,9 +146,20 @@ export interface HealthResponse {
   checks: Record<string, string>;
 }
 
+export type PipelineStatus = 'PENDING'|'RUNNING'|'SUCCESS'|'FAILED';
+export type PipelineView = 'USER_VIEW'|'DEBUG_VIEW'|'ADMIN_VIEW';
+export interface PipelineStep { step_id:string;type:string;status:PipelineStatus;started_at?:string|null;completed_at?:string|null;duration_ms?:number|null;input_summary:Record<string,unknown>;output_summary:Record<string,unknown>;debug_data:Record<string,unknown>;error?:string|null }
+export interface PipelineExecution { execution_id:string;trace_id?:string|null;request_id?:string|null;type:'INGESTION'|'QUERY';status:PipelineStatus;view_level:PipelineView;started_at:string;completed_at?:string|null;original_query?:string|null;final_answer?:string|null;document_id?:string|null;steps:PipelineStep[] }
+
 // ── API functions ─────────────────────────────────────────────────────────────
 
 export const genaiApi = {
+  getIngestionPipeline: async(documentId:string,viewLevel:PipelineView='USER_VIEW'):Promise<PipelineExecution> => {
+    const {data}=await axios.get<PipelineExecution>(`${BASE}/rag/pipeline/ingestion/${documentId}`,{params:{view_level:viewLevel}});return data;
+  },
+  runQueryPipeline: async(question:string,topK=5,documentId?:string,viewLevel:PipelineView='USER_VIEW'):Promise<PipelineExecution> => {
+    const {data}=await axios.post<PipelineExecution>(`${BASE}/rag/pipeline/query`,{question,top_k:topK,view_level:viewLevel,...(documentId&&{document_id:documentId})});return data;
+  },
   /** Single-turn RAG query */
   query: async (question: string, topK = 5, documentId?: string): Promise<RAGResponse> => {
     const { data } = await axios.post<RAGResponse>(`${BASE}/rag/query`, {

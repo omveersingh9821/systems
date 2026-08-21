@@ -1,0 +1,19 @@
+---
+description: Keep GenAI implementation, Markdown docs, and frontend learning UI synchronized
+globs: "{backend/genai-service/**,frontend/src/pages/GenAI/**,frontend/src/services/genaiApi.ts}"
+alwaysApply: false
+---
+
+# GenAI Documentation Contract
+
+Every new or materially changed GenAI/RAG feature must update documentation in the same change.
+
+- Add or update a focused file under `backend/genai-service/docs/genai/`.
+- Add the document to `backend/genai-service/docs/genai/README.md`.
+- Add or update its entry in `frontend/src/pages/GenAI/ragConcepts.ts` so the existing Docs UI exposes it.
+- Describe real providers and behavior used by this repository; never copy requested examples that conflict with the implementation.
+- Mark incomplete capabilities honestly as `partial` or `planned`.
+- Include architecture, configuration, security/privacy, failure behavior, observability, tests, and known limitations where relevant.
+- Reuse the existing Docs route and components. Do not create a second documentation application or navigation system.
+
+Before completing the change, verify the frontend build and relevant backend tests.

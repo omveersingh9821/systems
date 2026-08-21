@@ -20,7 +20,16 @@ const ALL_PERMISSIONS = [
   'rbac:groups:manage',
   'rbac:policies:view',
   'rbac:policies:manage',
+  'genai:pipeline:view',
+  'genai:pipeline:debug',
+  'genai:pipeline:admin',
+  'genai:agents:use',
+  'genai:agents:debug',
+  'genai:agents:admin',
 ];
+
+const GENAI_PIPELINE = ['genai:pipeline:view'];
+const GENAI_AGENT = ['genai:agents:use'];
 
 const DROPBOX_ALL = [
   'dropbox:files:read',
@@ -49,7 +58,22 @@ const RBAC_ALL = [
 export async function seedDatabase(): Promise<void> {
   const policyCount = await PolicyModel.countDocuments();
   if (policyCount > 0) {
-    console.log('[seed] Data already seeded, skipping.');
+    // Additive feature seeding for installations created before Agentic AI.
+    const agentPolicy = await PolicyModel.findOneAndUpdate(
+      { name: 'GenAIAgentAccess' },
+      { $setOnInsert: { description: 'Use the bounded Agentic AI runtime and learning visualization', permissions: GENAI_AGENT, isSystem: true } },
+      { upsert: true, new: true },
+    );
+    const userRole = await RoleModel.findOne({ name: 'User' });
+    if (userRole && !userRole.policyIds.some(id => id.equals(agentPolicy._id))) {
+      userRole.policyIds.push(agentPolicy._id);
+      await userRole.save();
+    }
+    await PolicyModel.updateOne(
+      { name: 'AdministratorAccess' },
+      { $addToSet: { permissions: { $each: ['genai:agents:use', 'genai:agents:debug', 'genai:agents:admin'] } } },
+    );
+    console.log('[seed] Existing data preserved; additive Agentic AI policy ensured.');
     return;
   }
 
@@ -63,6 +87,8 @@ export async function seedDatabase(): Promise<void> {
     uploadsManager,
     rbacAdmin,
     administratorAccess,
+    genaiAccess,
+    genaiAgentAccess,
   ] = await PolicyModel.insertMany([
     {
       name: 'DropboxFullAccess',
@@ -109,6 +135,18 @@ export async function seedDatabase(): Promise<void> {
       permissions: ALL_PERMISSIONS,
       isSystem: true,
     },
+    {
+      name: 'GenAIPipelineAccess',
+      description: 'View real RAG pipeline executions',
+      permissions: GENAI_PIPELINE,
+      isSystem: true,
+    },
+    {
+      name: 'GenAIAgentAccess',
+      description: 'Use the bounded Agentic AI runtime and learning visualization',
+      permissions: GENAI_AGENT,
+      isSystem: true,
+    },
   ]);
 
   // ── Roles ──────────────────────────────────────────────────────────────────
@@ -116,7 +154,7 @@ export async function seedDatabase(): Promise<void> {
     {
       name: 'User',
       description: 'Default role for all users — full Dropbox access',
-      policyIds: [dropboxFull._id],
+      policyIds: [dropboxFull._id, genaiAccess._id, genaiAgentAccess._id],
       isSystem: true,
     },
     {

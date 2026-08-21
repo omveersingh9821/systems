@@ -32,3 +32,14 @@ async def test_provider_normalizes_stream():
     with patch("app.llm.providers.litellm.litellm.acompletion", new=AsyncMock(return_value=stream())):
         chunks=[c async for c in LiteLLMProvider().generate_stream([LLMMessage(role="user", content="hi")], "m", temperature=.1, max_tokens=10, timeout=2)]
     assert chunks[0].content == "hello" and chunks[-1].usage.total_tokens == 2
+
+@pytest.mark.asyncio
+async def test_provider_normalizes_native_tool_calls():
+    function=SimpleNamespace(name="search_knowledge_base",arguments='{"query":"leave","top_k":5}')
+    message=SimpleNamespace(content=None,tool_calls=[SimpleNamespace(id="call-1",function=function)])
+    raw=SimpleNamespace(model="m",usage=None,choices=[SimpleNamespace(message=message,finish_reason="tool_calls")])
+    with patch("app.llm.providers.litellm.litellm.acompletion",new=AsyncMock(return_value=raw)):
+        result=await LiteLLMProvider().generate_with_tools([LLMMessage(role="user",content="hi")],"m",
+            tools=[],temperature=.1,max_tokens=10,timeout=2)
+    assert result.tool_calls[0].name=="search_knowledge_base"
+    assert result.tool_calls[0].arguments=={"query":"leave","top_k":5}

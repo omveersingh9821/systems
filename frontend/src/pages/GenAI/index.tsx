@@ -4,11 +4,21 @@ import KnowledgeBaseTab from './components/KnowledgeBaseTab';
 import Docs from './components/Docs';
 import RagVisualizer from './components/RagVisualizer';
 import DocumentDetailsPage from './KnowledgeBase/DocumentDetailsPage';
+import RagPipelinePage from './RagPipelinePage';
+import AgenticAILearningPage from '../../features/agentic-ai/pages/AgenticAILearningPage';
+import { usePermissions } from '../../contexts/PermissionContext';
 
 export default function GenAIPage() {
   const location = useLocation();
+  const {can,loading:permissionsLoading}=usePermissions();
   const sub = location.pathname.split('/')[2]; // '' | 'knowledge-base' | 'docs'
   const documentId = location.pathname.split('/')[3];
+  if (sub === 'rag' && documentId === 'pipeline') return <RagPipelinePage />;
+  if (sub === 'agentic-ai') {
+    if (permissionsLoading) return <div className="p-6 text-xs text-gray-500">Checking permission…</div>;
+    if (!can('genai:agents:use')) return <Navigate to="/genai/chat" replace/>;
+    return <AgenticAILearningPage />;
+  }
 
   if (sub === 'knowledge-base') {
     if (documentId) return <DocumentDetailsPage documentId={documentId} />;

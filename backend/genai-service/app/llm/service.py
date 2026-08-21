@@ -98,6 +98,37 @@ class LLMService:
         except (ValueError, ValidationError) as exc: raise LLMResponseError("Structured response validation failed") from exc
         return StructuredLLMResponse(data=parsed.model_dump(), metadata=response)
 
+    async def generate_with_tools(self, messages, tools: list[dict], *, task="agent") -> LLMResponse:
+        """Provider-neutral native tool selection with existing routing and metadata."""
+        validated = self._messages(messages)
+        route = self.router.route(task=task)
+        started = time.perf_counter()
+        models = [route.primary] + ([route.fallback] if route.fallback else [])
+        last_error = None
+        retries = 0
+        for model_index, model in enumerate(models):
+            for attempt in range(self.config.max_retries + 1):
+                try:
+                    method = getattr(self.provider, "generate_with_tools", None)
+                    if method is None:
+                        raise LLMResponseError("The configured provider does not support tools")
+                    result = await method(validated, model, tools=tools, temperature=self.config.temperature,
+                        max_tokens=self.config.max_tokens, timeout=self.config.timeout)
+                    result.latency_seconds = time.perf_counter() - started
+                    result.retry_count = retries
+                    result.fallback_used = model_index > 0
+                    return result
+                except LLMTransientError as exc:
+                    last_error = exc
+                    if attempt < self.config.max_retries:
+                        retries += 1
+                        await self.sleep(self.config.retry_base_seconds * (2 ** attempt))
+                    else:
+                        break
+        if last_error:
+            raise last_error
+        raise LLMResponseError("Tool-capable generation failed")
+
     async def generate_stream(self, messages, *, task=None, tenant_id=None) -> AsyncIterator[LLMStreamChunk]:
         obs=get_observability(); route=self.router.route(task=task,tenant_id=tenant_id)
         with obs.span("llm.generate",kind="generation",model=route.primary,attributes={

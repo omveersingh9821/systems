@@ -5,7 +5,8 @@ from typing import Any
 import litellm
 from app.llm.exceptions import (LLMAuthenticationError, LLMInvalidRequestError,
     LLMRateLimitError, LLMResponseError, LLMTimeoutError, LLMTransientError)
-from app.llm.schemas import LLMMessage, LLMResponse, LLMStreamChunk, TokenUsage
+from app.llm.schemas import LLMMessage, LLMResponse, LLMStreamChunk, TokenUsage, LLMToolCall
+import json
 
 
 def _value(obj: Any, name: str, default=None):
@@ -40,7 +41,7 @@ class LiteLLMProvider:
 
     async def generate(self, messages, model, *, temperature, max_tokens, timeout):
         try:
-            raw = await litellm.acompletion(model=model, messages=[m.model_dump() for m in messages],
+            raw = await litellm.acompletion(model=model, messages=[m.model_dump(exclude_none=True) for m in messages],
                 temperature=temperature, max_tokens=max_tokens, timeout=timeout, **self._options)
             choice = _value(raw, "choices", [])[0]
             message = _value(choice, "message")
@@ -51,9 +52,45 @@ class LiteLLMProvider:
         except LLMResponseError: raise
         except Exception as exc: raise _translate(exc) from exc
 
+    async def generate_with_tools(self, messages, model, *, tools, temperature, max_tokens, timeout):
+        """Invoke native provider tool calling and return provider-neutral calls."""
+        try:
+            raw = await litellm.acompletion(
+                model=model,
+                messages=[m.model_dump(exclude_none=True) for m in messages],
+                tools=tools,
+                tool_choice="auto",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                **self._options,
+            )
+            choice = _value(raw, "choices", [])[0]
+            message = _value(choice, "message")
+            calls = []
+            for item in _value(message, "tool_calls", []) or []:
+                function = _value(item, "function", {})
+                arguments = _value(function, "arguments", "{}")
+                try:
+                    parsed = json.loads(arguments) if isinstance(arguments, str) else arguments
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise LLMResponseError("Malformed tool arguments") from exc
+                if not isinstance(parsed, dict):
+                    raise LLMResponseError("Malformed tool arguments")
+                calls.append(LLMToolCall(id=_value(item, "id", ""), name=_value(function, "name", ""), arguments=parsed))
+            content = _value(message, "content", "") or ""
+            if not content and not calls:
+                raise LLMResponseError()
+            return LLMResponse(content=content, tool_calls=calls, model=_value(raw, "model", model) or model,
+                usage=_usage(_value(raw, "usage")), finish_reason=_value(choice, "finish_reason"))
+        except LLMResponseError:
+            raise
+        except Exception as exc:
+            raise _translate(exc) from exc
+
     async def generate_stream(self, messages, model, *, temperature, max_tokens, timeout) -> AsyncIterator[LLMStreamChunk]:
         try:
-            stream = await litellm.acompletion(model=model, messages=[m.model_dump() for m in messages],
+            stream = await litellm.acompletion(model=model, messages=[m.model_dump(exclude_none=True) for m in messages],
                 temperature=temperature, max_tokens=max_tokens, timeout=timeout, stream=True,
                 stream_options={"include_usage": True}, **self._options)
             async for raw in stream:

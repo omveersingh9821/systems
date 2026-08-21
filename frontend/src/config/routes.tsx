@@ -35,10 +35,12 @@ import {
   FolderOpen, Files, Upload, BarChart2, BookOpen,
   Link, ShieldCheck, Bell, Camera, MessageCircle,
   Play, Car, CreditCard, Library,
-  Bot, HardDrive, BrainCircuit,
+  Bot, HardDrive, BrainCircuit, Network,
+  Orbit,
 } from 'lucide-react';
 import type { AppRoute } from './types';
 import { validateRouteKeys } from './routeUtils';
+import {platformServices} from './serviceRegistry';
 
 // ── Page components (existing — not rewritten) ─────────────────────────────────
 import DashboardPage    from '../pages/Dashboard';
@@ -48,6 +50,7 @@ import RateLimiterPage  from '../pages/RateLimiter';
 import RBACPage         from '../pages/RBAC';
 import DocsHubPage      from '../pages/DocsHub';
 import GenAIPage        from '../pages/GenAI';
+import AgenticAILearningPage from '../features/agentic-ai/pages/AgenticAILearningPage';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ROUTE CONFIGURATION
@@ -89,7 +92,7 @@ export const routeConfig: AppRoute[] = [
     showInSidebar: true,
     // No permission on parent — visible if any child is visible
     // (getVisibleSidebarRoutes hides the parent when all children are filtered out)
-    metadata:      { description: 'Cloud file storage with S3 multipart uploads' },
+    metadata:      { description: 'Cloud file storage with S3 multipart uploads', healthUrl: platformServices.dropbox.url, serviceLabel: platformServices.dropbox.label },
     children: [
       {
         key:           'dropbox.files',
@@ -216,7 +219,7 @@ export const routeConfig: AppRoute[] = [
     icon:          Bot,
     component:     GenAIPage,
     showInSidebar: true,
-    metadata:      { description: 'RAG-powered AI chat with document knowledge base' },
+    metadata:      { description: 'RAG-powered AI chat with document knowledge base', healthUrl: platformServices.genai.url, serviceLabel: platformServices.genai.label },
     children: [
       {
         key:           'genai.chat',
@@ -252,6 +255,23 @@ export const routeConfig: AppRoute[] = [
         label:         'RAG Visualizer',
         icon:          BrainCircuit,
         showInSidebar: true,
+      },
+      {
+        key:           'genai.agentic-ai',
+        path:          'agentic-ai',
+        label:         'Agentic AI',
+        icon:          Orbit,
+        component:     AgenticAILearningPage,
+        showInSidebar: true,
+        permission:    'genai:agents:use',
+      },
+      {
+        key:           'genai.rag-pipeline',
+        path:          'rag/pipeline',
+        label:         'RAG Pipeline',
+        icon:          Network,
+        showInSidebar: true,
+        permission:    'genai:pipeline:view',
       },
     ],
   },

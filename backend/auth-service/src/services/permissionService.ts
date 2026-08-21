@@ -23,6 +23,12 @@ const ALL_PERMISSIONS = [
   'rbac:groups:manage',
   'rbac:policies:view',
   'rbac:policies:manage',
+  'genai:pipeline:view',
+  'genai:pipeline:debug',
+  'genai:pipeline:admin',
+  'genai:agents:use',
+  'genai:agents:debug',
+  'genai:agents:admin',
 ];
 
 export async function getEffectivePermissions(

@@ -152,7 +152,15 @@ class Settings(BaseSettings):
     evaluation_judge_model: str = "gpt-4o-mini"
     evaluation_max_dataset_size: int = 100
     evaluation_concurrency: int = 2
-    auth_service_url: str = "http://localhost:3002/api/v1/auth"
+    auth_service_url: str = "http://localhost:3003/api/v1"
+    auth_permissions_url: str = "http://localhost:3003/api/v1/permissions/me"
+
+    # ── Agentic AI ───────────────────────────────────────────────────────────
+    agent_enabled: bool = True
+    max_agent_iterations: int = 5
+    max_agent_tool_calls: int = 10
+    agent_timeout_seconds: float = 60.0
+    agent_parallel_tools: bool = True
 
 
 @lru_cache

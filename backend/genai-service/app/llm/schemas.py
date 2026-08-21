@@ -5,8 +5,17 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class LLMMessage(BaseModel):
-    role: Literal["system", "user", "assistant"]
-    content: str = Field(min_length=1)
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    tool_call_id: str | None = None
+    name: str | None = None
+    tool_calls: list[dict[str, Any]] | None = None
+
+
+class LLMToolCall(BaseModel):
+    id: str
+    name: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class TokenUsage(BaseModel):
@@ -30,6 +39,7 @@ class LLMResponse(BaseModel):
     estimated_cost: float | None = Field(default=None, ge=0)
     retry_count: int = Field(default=0, ge=0)
     fallback_used: bool = False
+    tool_calls: list[LLMToolCall] = Field(default_factory=list)
 
 
 class LLMStreamChunk(BaseModel):

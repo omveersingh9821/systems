@@ -10,6 +10,7 @@ from app.llm.streaming import SSEStreamService
 from app.rag.schemas import RAGResult, SourceChunk
 from app.rag.service import RAGService
 from app.observability.context import get_request_id
+from app.conversations.exceptions import ConversationStoreUnavailable
 from app.filtering.schemas import UserSearchFilters
 import structlog
 
@@ -70,9 +71,10 @@ async def rag_chat(body: ChatRequest, user: CurrentUser = Depends(get_current_us
     conversation_id = body.conversation_id
     last_user = next((m.content for m in reversed(body.messages) if m.role == "user"), None)
     if last_user:
-        conversation_id = await get_conversation_repository().append_exchange(owner_id=user.userId,
+        try:conversation_id = await get_conversation_repository().append_exchange(owner_id=user.userId,
             user_content=last_user, assistant_content=result.answer, sources=[s.model_dump() for s in result.sources],
             model=result.model, conversation_id=body.conversation_id)
+        except ConversationStoreUnavailable:log.warning("conversation.persistence_unavailable")
     return response(result, conversation_id)
 
 @router.post("/query/stream")
@@ -119,9 +121,10 @@ async def rag_chat_stream(body: ChatRequest, user: CurrentUser = Depends(get_cur
                 else:
                     conversation_id = body.conversation_id
                     if last_user:
-                        conversation_id = await get_conversation_repository().append_exchange(owner_id=user.userId,
+                        try:conversation_id = await get_conversation_repository().append_exchange(owner_id=user.userId,
                             user_content=last_user, assistant_content=answer, sources=[s.model_dump() for s in value],
                             model=model or "", conversation_id=body.conversation_id)
+                        except ConversationStoreUnavailable:log.warning("conversation.persistence_unavailable")
                     yield SSEStreamService.event("complete", sources=[s.model_dump() for s in value], model=model,
                         conversation_id=conversation_id, input_tokens=usage.input_tokens if usage else None,
                         output_tokens=usage.output_tokens if usage else None, total_tokens=usage.total_tokens if usage else None,

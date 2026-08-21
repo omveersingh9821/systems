@@ -74,6 +74,8 @@ export type AppRoute = {
   metadata?: {
     description?: string;
     category?: string;
+    healthUrl?: string;
+    serviceLabel?: string;
     [key: string]: unknown;
   };
 };
