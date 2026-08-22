@@ -38,7 +38,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.api.routes import health, documents, rag, document_store, conversations, document_chunks, embeddings, pipeline, agents
+from app.api.routes import health, documents, rag, document_store, conversations, document_chunks, embeddings, pipeline, agents, workflows
 from app.observability.config import get_observability_config
 from app.observability.setup import configure_opentelemetry, instrument_clients, instrument_fastapi
 from app.observability.context import new_request_id, reset_request_id
@@ -157,3 +157,4 @@ app.include_router(document_chunks.router,prefix="/api/v1/documents",          t
 app.include_router(embeddings.router,     prefix="/api/v1/embeddings",         tags=["internal-embeddings"])
 app.include_router(pipeline.router,       prefix="/api/v1/rag/pipeline",       tags=["rag-pipeline"])
 app.include_router(agents.router,         prefix="/api/v1/agents",             tags=["agents"])
+app.include_router(workflows.router,      prefix="/api/v1",                    tags=["workflows"])

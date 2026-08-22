@@ -129,7 +129,7 @@ class LLMService:
             raise last_error
         raise LLMResponseError("Tool-capable generation failed")
 
-    async def generate_stream(self, messages, *, task=None, tenant_id=None) -> AsyncIterator[LLMStreamChunk]:
+    async def generate_stream(self, messages, *, task=None, tenant_id=None, tools=None) -> AsyncIterator[LLMStreamChunk]:
         obs=get_observability(); route=self.router.route(task=task,tenant_id=tenant_id)
         with obs.span("llm.generate",kind="generation",model=route.primary,attributes={
             "gen_ai.operation.name":"chat","gen_ai.provider.name":self.provider.name,
@@ -137,7 +137,7 @@ class LLMService:
             "llm.fallback.configured":bool(route.fallback),
         },content={"input":[m.model_dump() if isinstance(m,LLMMessage) else m for m in messages]}) as span:
             final=None
-            async for chunk in self._generate_stream_impl(messages,task=task,tenant_id=tenant_id):
+            async for chunk in self._generate_stream_impl(messages,task=task,tenant_id=tenant_id,tools=tools):
                 final=chunk if chunk.latency_seconds is not None else final
                 yield chunk
             if final:
@@ -152,7 +152,7 @@ class LLMService:
                 if usage and usage.output_tokens is not None: obs.count("llm_output_tokens",usage.output_tokens,model=final.model or route.primary)
                 if final.fallback_used: obs.count("fallback_count",1,model=final.model or route.primary)
 
-    async def _generate_stream_impl(self, messages, *, task=None, tenant_id=None) -> AsyncIterator[LLMStreamChunk]:
+    async def _generate_stream_impl(self, messages, *, task=None, tenant_id=None, tools=None) -> AsyncIterator[LLMStreamChunk]:
         validated = self._messages(messages); route = self.router.route(task=task, tenant_id=tenant_id); started = time.perf_counter()
         # Streaming cannot safely retry after tokens have reached the client. Retry/fallback only before the first token.
         models = [route.primary] + ([route.fallback] if route.fallback else [])
@@ -164,7 +164,7 @@ class LLMService:
                 try:
                     final_usage = None
                     async for chunk in self.provider.generate_stream(validated, model, temperature=self.config.temperature,
-                            max_tokens=self.config.max_tokens, timeout=self.config.timeout):
+                            max_tokens=self.config.max_tokens, timeout=self.config.timeout, tools=tools):
                         emitted = emitted or bool(chunk.content)
                         if chunk.usage:
                             final_usage = chunk.usage

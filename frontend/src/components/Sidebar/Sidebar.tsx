@@ -113,7 +113,7 @@ function ExpandableItem({ route }: { route: AppRoute }) {
       {/* Sub-tab drawer */}
       <div
         className={`overflow-hidden transition-all duration-200 ${
-          isExpanded ? 'max-h-48 opacity-100' : 'max-h-0 opacity-0'
+          isExpanded ? 'max-h-[70vh] opacity-100' : 'max-h-0 opacity-0'
         }`}
       >
         <div className="bg-gray-950/50 py-0.5">

@@ -37,6 +37,7 @@ import {
   Play, Car, CreditCard, Library,
   Bot, HardDrive, BrainCircuit, Network,
   Orbit,
+  Sparkles,
 } from 'lucide-react';
 import type { AppRoute } from './types';
 import { validateRouteKeys } from './routeUtils';
@@ -266,12 +267,28 @@ export const routeConfig: AppRoute[] = [
         permission:    'genai:agents:use',
       },
       {
+        key:           'genai.agentic-ai-studio',
+        path:          'agentic-ai-studio',
+        label:         'Agentic AI Studio',
+        icon:          Sparkles,
+        showInSidebar: true,
+        permission:    'genai:agents:use',
+      },
+      {
         key:           'genai.rag-pipeline',
         path:          'rag/pipeline',
         label:         'RAG Pipeline',
         icon:          Network,
         showInSidebar: true,
         permission:    'genai:pipeline:view',
+      },
+      {
+        key:           'genai.workflows.compiler',
+        path:         'workflows/compile',
+        label:        'Workflow Compiler',
+        icon:         Network,
+        showInSidebar: true,
+        permission:   'genai:agents:use',
       },
     ],
   },

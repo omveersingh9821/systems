@@ -6,7 +6,7 @@ from typing import Optional
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import DESCENDING
+from pymongo import DESCENDING, ReturnDocument
 from pymongo.errors import PyMongoError
 
 from app.core.config import get_settings
@@ -21,12 +21,19 @@ class ConversationRepository:
             serverSelectionTimeoutMS=5000,
         )
         self._collection = self._client[settings.mongodb_database]["conversations"]
+        self._checkpoint_collection = self._client[settings.mongodb_database]["agent_checkpoints"]
+        self._approval_collection = self._client[settings.mongodb_database]["agent_approvals"]
 
     async def ensure_indexes(self) -> None:
         await self._collection.create_index(
             [("owner_id", 1), ("updated_at", DESCENDING)],
             name="owner_updated_at",
         )
+        await self._checkpoint_collection.create_index(
+            [("owner_id", 1), ("thread_id", 1)], unique=True, name="owner_thread_checkpoint"
+        )
+        await self._approval_collection.create_index([("approval_id", 1)], unique=True, name="approval_id_unique")
+        await self._approval_collection.create_index([("owner_id", 1), ("status", 1), ("requested_at", DESCENDING)])
 
     @staticmethod
     def _object_id(value: str) -> Optional[ObjectId]:
@@ -105,6 +112,49 @@ class ConversationRepository:
             result = await self._collection.delete_one({"_id": object_id, "owner_id": owner_id})
             return result.deleted_count == 1
         except PyMongoError as exc:raise ConversationStoreUnavailable("Conversation storage is unavailable.") from exc
+
+    async def load_checkpoint(self, *, owner_id: str, thread_id: str) -> Optional[dict]:
+        try:
+            return await self._checkpoint_collection.find_one({"owner_id": owner_id, "thread_id": thread_id})
+        except PyMongoError as exc:
+            raise ConversationStoreUnavailable("Checkpoint storage is unavailable.") from exc
+
+    async def save_checkpoint(self, *, owner_id: str, thread_id: str, execution_id: str, state: dict) -> None:
+        now = datetime.now(timezone.utc)
+        try:
+            await self._checkpoint_collection.update_one(
+                {"owner_id": owner_id, "thread_id": thread_id},
+                {"$set": {"execution_id": execution_id, "state": state, "updated_at": now},
+                 "$setOnInsert": {"owner_id": owner_id, "thread_id": thread_id, "created_at": now}},
+                upsert=True,
+            )
+        except PyMongoError as exc:
+            raise ConversationStoreUnavailable("Checkpoint storage is unavailable.") from exc
+
+    async def create_approval(self, *, owner_id: str, approval: dict) -> dict:
+        try:
+            await self._approval_collection.insert_one({**approval, "owner_id": owner_id})
+            return approval
+        except PyMongoError as exc:
+            raise ConversationStoreUnavailable("Approval storage is unavailable.") from exc
+
+    async def get_approval(self, *, owner_id: str, approval_id: str) -> Optional[dict]:
+        try:
+            return await self._approval_collection.find_one({"owner_id": owner_id, "approval_id": approval_id})
+        except PyMongoError as exc:
+            raise ConversationStoreUnavailable("Approval storage is unavailable.") from exc
+
+    async def decide_approval(self, *, owner_id: str, approval_id: str, status: str, decided_by: str) -> Optional[dict]:
+        now = datetime.now(timezone.utc)
+        try:
+            result = await self._approval_collection.find_one_and_update(
+                {"owner_id": owner_id, "approval_id": approval_id, "status": "PENDING"},
+                {"$set": {"status": status, "decided_at": now, "decided_by": decided_by}},
+                return_document=ReturnDocument.AFTER,
+            )
+            return result
+        except PyMongoError as exc:
+            raise ConversationStoreUnavailable("Approval storage is unavailable.") from exc
 
 
 @lru_cache

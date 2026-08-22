@@ -88,18 +88,36 @@ class LiteLLMProvider:
         except Exception as exc:
             raise _translate(exc) from exc
 
-    async def generate_stream(self, messages, model, *, temperature, max_tokens, timeout) -> AsyncIterator[LLMStreamChunk]:
+    async def generate_stream(self, messages, model, *, temperature, max_tokens, timeout, tools=None) -> AsyncIterator[LLMStreamChunk]:
         try:
             stream = await litellm.acompletion(model=model, messages=[m.model_dump(exclude_none=True) for m in messages],
                 temperature=temperature, max_tokens=max_tokens, timeout=timeout, stream=True,
-                stream_options={"include_usage": True}, **self._options)
+                stream_options={"include_usage": True}, **({"tools": tools, "tool_choice": "auto"} if tools else {}), **self._options)
+            tool_buffers: dict[int, dict[str, str]] = {}
             async for raw in stream:
                 choices = _value(raw, "choices", [])
                 choice = choices[0] if choices else None
                 delta = _value(choice, "delta") if choice else None
                 content = _value(delta, "content", "") or ""
+                for index, tool_call in enumerate(_value(delta, "tool_calls", []) or []):
+                    function = _value(tool_call, "function", {})
+                    entry = tool_buffers.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                    entry["id"] += _value(tool_call, "id", "") or ""
+                    entry["name"] += _value(function, "name", "") or ""
+                    entry["arguments"] += _value(function, "arguments", "") or ""
                 yield LLMStreamChunk(content=content, finish_reason=_value(choice, "finish_reason") if choice else None,
                     usage=_usage(_value(raw, "usage")), model=_value(raw, "model", model))
+            if tool_buffers:
+                calls = []
+                for entry in tool_buffers.values():
+                    try:
+                        arguments = json.loads(entry["arguments"] or "{}")
+                    except (TypeError, json.JSONDecodeError) as exc:
+                        raise LLMResponseError("Malformed tool arguments") from exc
+                    if not isinstance(arguments, dict):
+                        raise LLMResponseError("Malformed tool arguments")
+                    calls.append(LLMToolCall(id=entry["id"], name=entry["name"], arguments=arguments))
+                yield LLMStreamChunk(model=model, tool_calls=calls)
         except Exception as exc:
             if isinstance(exc, LLMResponseError): raise
             raise _translate(exc) from exc

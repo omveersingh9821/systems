@@ -6,6 +6,9 @@ class AgentTool(Protocol):
     name: str
     description: str
     arguments_schema: type[BaseModel]
+    required_permission: str | None
+    risk_level: str
+    approval_policy: str
 
     async def execute(self, arguments: BaseModel, *, owner_id: str) -> dict[str, Any]: ...
 

@@ -51,6 +51,7 @@ class LLMStreamChunk(BaseModel):
     estimated_cost: float | None = None
     retry_count: int = 0
     fallback_used: bool = False
+    tool_calls: list[LLMToolCall] = Field(default_factory=list)
 
 
 class StructuredLLMResponse(BaseModel):

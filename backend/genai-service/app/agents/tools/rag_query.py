@@ -12,6 +12,9 @@ class SearchKnowledgeBaseTool:
     name = "search_knowledge_base"
     description = "Search the authenticated user's knowledge base and return a grounded answer with sources."
     arguments_schema = SearchKnowledgeBaseArguments
+    required_permission = "genai:agents:use"
+    risk_level = "READ"
+    approval_policy = "ALLOW"
 
     def __init__(self, rag_service: RAGService | None = None):
         self.rag_service = rag_service or RAGService()

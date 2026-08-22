@@ -6,6 +6,8 @@ import RagVisualizer from './components/RagVisualizer';
 import DocumentDetailsPage from './KnowledgeBase/DocumentDetailsPage';
 import RagPipelinePage from './RagPipelinePage';
 import AgenticAILearningPage from '../../features/agentic-ai/pages/AgenticAILearningPage';
+import AgenticAICapstonePage from '../../features/agentic-ai-capstone/pages/AgenticAICapstonePage';
+import WorkflowCompilerPanel from '../../features/agentic-ai-capstone/components/WorkflowCompilerPanel';
 import { usePermissions } from '../../contexts/PermissionContext';
 
 export default function GenAIPage() {
@@ -19,6 +21,12 @@ export default function GenAIPage() {
     if (!can('genai:agents:use')) return <Navigate to="/genai/chat" replace/>;
     return <AgenticAILearningPage />;
   }
+  if (sub === 'agentic-ai-studio') {
+    if (permissionsLoading) return <div className="p-6 text-xs text-gray-500">Checking permission…</div>;
+    if (!can('genai:agents:use')) return <Navigate to="/genai/chat" replace/>;
+    return <AgenticAICapstonePage />;
+  }
+  if (sub === 'workflows') return <div className="flex-1 overflow-y-auto p-6 h-full"><WorkflowCompilerPanel /></div>;
 
   if (sub === 'knowledge-base') {
     if (documentId) return <DocumentDetailsPage documentId={documentId} />;

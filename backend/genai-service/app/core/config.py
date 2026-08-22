@@ -161,6 +161,8 @@ class Settings(BaseSettings):
     max_agent_tool_calls: int = 10
     agent_timeout_seconds: float = 60.0
     agent_parallel_tools: bool = True
+    agent_checkpoint_enabled: bool = True
+    agent_context_max_messages: int = 12
 
 
 @lru_cache
